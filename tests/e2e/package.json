@@ -1,0 +1,10 @@
+{
+  "name": "reading-platform-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Local end-to-end harness (see tests/e2e/README.md). Not used in production.",
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.1",
+    "pg": "^8.16.0"
+  }
+}

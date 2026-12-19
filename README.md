@@ -1,43 +1,153 @@
-# Reading Platform — Pilot
+# Reading Platform
 
-Protótipo funcional da plataforma de leitura em inglês. Sem login e sem banco de dados:
-**tudo fica em memória e some ao fechar/recarregar a página.**
+An English reading platform where students read at their own pace, have their
+reading speed measured in the background, answer comprehension quizzes and follow
+their progress. The owner manages books, pages and quizzes and follows every
+student from an admin dashboard.
 
-## Como rodar
+* **Front end:** plain HTML/CSS/JavaScript (ES modules), no build step. It runs on
+  any static host.
+* **Back end:** [Supabase](https://supabase.com): Auth, PostgreSQL with Row Level
+  Security, and Storage for covers.
 
-Abra o `index.html` no navegador.
+```
+index.html            student app (login, library, reader, quizzes, stats, profile)
+admin.html            admin dashboard (books, pages, quizzes, students)
+js/config.js          ← your Supabase URL + anon key
+js/app.js             student app: routing, pages
+js/reader.js          reader + background reading-time measurement
+js/quiz.js            standalone quiz retake
+js/admin.js           admin dashboard
+js/lib/               api (only module that talks to Supabase), wpm, text, stats view, ui helpers
+css/                  styles.css (student + shared), admin.css
+supabase/migrations/  database schema, functions, security (run in order)
+supabase/seed.sql     optional demo book (Snow White, from the pilot)
+supabase/tests/       database tests (RLS + functions) on a local PostgreSQL
+tests/                unit tests (node) and end-to-end tests (tests/e2e)
+docs/WPM.md           how reading speed, sessions and streaks are calculated
+```
 
-## O que está funcionando
+## Setup
 
-- **Home**: "Hi, Student", botão *Start new reading* (vira *Continue reading* se houver livro em andamento), streak e biblioteca.
-- **Header**: logo/home, Library, Stats, botão de dark/light mode, menu Account.
-- **Biblioteca**: grid com capa, nome, faixa etária e status (não lido / em andamento / lido).
-  Clique abre overlay com capa, sinopse e botão READ. Só *Snow White* é funcional; os demais são visuais.
-- **Leitor**: frase por frase; lidas acima (um pouco apagadas), atual destacada, próximas 2 com blur.
-  Botão Next/Back, tela de abertura de capítulo, resumo ao fim de cada capítulo e do livro.
-- **Quiz**: 1 pergunta por sessão, Check → "Correct!" animado (verde) ou "Not quite" com a resposta certa (vermelho).
-- **Menu de pausa**: pelo botão de pause ou pela mini capa. Continue, Chapters (pular para capítulos já liberados),
-  Night/Day Mode, To Library, Shortcuts.
-- **Stats**: velocidade média, palavras, tempo, acerto nos quizzes, streak, livros terminados e histórico por sessão.
-- **Atalhos**: `Enter`/`Espaço`/`→` avança, `←` volta, `1`–`4` escolhe resposta, `Esc`/`P` pausa.
+### 1. Create the Supabase project
 
-## Cálculo de WPM
+1. Create a project at supabase.com.
+2. In **SQL Editor**, run these files **in order**, each one completely:
+   1. `supabase/migrations/0001_schema.sql`
+   2. `supabase/migrations/0002_functions.sql`
+   3. `supabase/migrations/0003_security.sql`
+   4. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+      book. You can delete it later from the admin dashboard.
 
-1. Ao "cadastrar" o livro, `prepareBook()` conta as palavras de cada frase, sessão e capítulo
-   (simula o que o painel administrativo fará ao salvar um texto).
-2. Cada vez que o aluno aperta **Next** numa frase nova, o sistema soma as palavras daquela frase
-   e o tempo que ela ficou na tela aos totais acumulados.
-3. `WPM = total de palavras ÷ total de minutos`. O valor no canto superior esquerdo é atualizado a cada Next.
+   Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)
+   and its policies.
 
-Regras:
-- O relógio **para** no pause, nas telas de quiz, abertura e resumo de capítulo.
-- Trocar de aba ou minimizar pausa automaticamente.
-- Reler frases (Back ou voltar a um capítulo) **não** soma de novo.
+### 2. Configure authentication
 
-É a mesma conta "palavras da sessão + tempo da sessão somados ao acumulado", só que feita frase a frase,
-então o número se atualiza a cada clique e o resultado por sessão fica igual.
+In **Authentication → URL Configuration**:
 
-## Próximos passos (fora do piloto)
+* **Site URL**: the address where the site is published, e.g. `https://reading.example.com`.
+* **Redirect URLs**: add the same address with `/**` at the end. Confirmation and
+  password-reset emails link back here.
 
-Login/contas, banco de dados, painel administrativo (cadastro de livros, capas, páginas e quizzes),
-painel de acompanhamento dos alunos.
+Under **Authentication → Providers → Email** you decide whether new students
+must confirm their email. Both work: with confirmation on, students see a
+"check your email" message after signing up.
+
+### 3. Connect the front end
+
+Edit `js/config.js` with the values from **Project Settings → API**:
+
+```js
+export const SUPABASE_URL = "https://abcd1234.supabase.co";
+export const SUPABASE_ANON_KEY = "eyJ...";   // the "anon public" key
+```
+
+The anon key is meant to be public. Every table is protected by RLS.
+**Never** put the `service_role` key in the front end.
+
+### 4. Create the administrator
+
+1. Open the site and create an account with the owner's email (the normal sign-up).
+2. In the Supabase **SQL Editor**, run once:
+
+   ```sql
+   update public.profiles set role = 'admin' where email = 'owner@example.com';
+   ```
+
+3. Open `admin.html` (or use **Account → Admin dashboard** in the student app).
+
+The role can only be changed this way. The API can't change it, even for the
+user's own profile.
+
+### 5. Publish
+
+Upload the folder to any static host (Netlify, Vercel, Cloudflare Pages, GitHub
+Pages, …). No build command is needed. For local testing, serve the folder over
+HTTP (ES modules don't load from `file://`):
+
+```bash
+python3 -m http.server 8080      # then open http://localhost:8080
+```
+
+## Using the admin dashboard
+
+1. **Books → New book**: title, author, description, age range, card colour.
+2. **Pages**: add chapters, then pages. Each page is one screen in the reader,
+   and reading speed is measured page by page. Pages of 50–200 words work well,
+   and line breaks separate paragraphs. Pages can be edited, reordered and moved
+   between chapters.
+3. **Quiz**: multiple-choice questions with 2–6 options and one correct answer. A
+   question placed *after page N* is asked right after that page; *end of book*
+   questions come after the last page. The quiz has its own draft/published switch.
+4. **Details**: upload the cover (JPG/PNG/WebP), then **Publish**.
+5. **Preview** opens the book in the reader exactly as students see it, including
+   drafts and quizzes. Nothing is saved in preview.
+6. **Students**: list with speed, words, time, books, streak and quiz average.
+   Open a student for the full statistics, reading history and every quiz answer.
+
+Deleting a book, page or question keeps the students' history and totals.
+Unpublishing hides the book from the library but keeps everyone's progress.
+
+## How the data is protected
+
+* RLS is on for every table. Students read published content and **only their own**
+  progress and statistics. Admins read everything.
+* Students can't write statistics, progress or answers directly. The browser calls
+  `SECURITY DEFINER` functions (`record_page_read`, `submit_quiz_answer`, …) that act
+  only for the signed-in user and validate every value.
+* Correct quiz answers are in `quiz_answer_keys`, which only admins can read. A
+  student sees the correct option only after answering. The first answer to each
+  question is final.
+* Admin-only functions check `is_admin()` in the database, so hiding admin screens
+  in the browser is a convenience, not the protection.
+
+## Reading speed, sessions and streaks
+
+See **[docs/WPM.md](docs/WPM.md)**. In short: time is measured between presses of
+*Next*, paused whenever the student isn't reading, very fast clicks and long breaks
+are left out, each page is stored once per read-through, and average WPM = measured
+words ÷ measured minutes. A day counts for the streak with at least 2 minutes of
+reading, in the student's own time zone.
+
+## Tests
+
+```bash
+node --test tests/*.test.mjs   # word counting, sentence splitting, WPM rules
+supabase/tests/run.sh          # database: RLS, grants, functions, streaks (needs local PostgreSQL)
+tests/e2e/run.sh               # full flows in headless Chrome (see the script header)
+```
+
+The database and end-to-end tests use a throwaway local database. They never touch
+a Supabase project. The end-to-end harness (`tests/e2e/server.mjs`) imitates the
+small part of the Supabase API the app uses, and runs every query as the signed-in
+user so RLS applies.
+
+## Out of scope (by design)
+
+Audio/narration, text-to-speech, native mobile apps, games beyond quizzes, a visible
+reading stopwatch, and producing or registering the books' content.
+
+## License
+
+MIT — see `LICENSE`.

@@ -1,0 +1,190 @@
+# End-to-end: admin dashboard (run after e2e_student.py on the same database).
+import json, re, subprocess, urllib.request
+from playwright.sync_api import sync_playwright, expect
+exec(open(__import__("pathlib").Path(__file__).resolve().parent / "e2e_student.py").read().split("with sync_playwright()")[0])
+
+# create the owner account and promote it (the documented one-time SQL step)
+req = urllib.request.Request("http://localhost:54321/auth/v1/signup", method="POST",
+    data=json.dumps({"email": "owner@test.com", "password": "ownerpass1", "data": {"full_name": "Owner"}}).encode(),
+    headers={"content-type": "application/json"})
+urllib.request.urlopen(req).read()
+subprocess.run(["sudo", "-u", "postgres", "psql", "-q", "-d", "rp_e2e", "-c",
+                "update public.profiles set role = 'admin' where email = 'owner@test.com'"], check=True)
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=__import__("os").environ.get("CHROME", "/usr/bin/google-chrome"), args=["--no-sandbox"])
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    setup(ctx)
+    page = ctx.new_page(); watch(page, "admin")
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(APP + "/admin.html")
+        page.fill("input[name=email]", "owner@test.com"); page.fill("input[name=password]", "ownerpass1")
+        page.get_by_role("button", name="Sign in").click()
+        expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
+        expect(page.locator(".tile").first).to_contain_text("1")          # 1 student (Ana)
+        page.screenshot(path=f"{SHOTS}/20_admin_dashboard.png", full_page=True)
+
+        # --- create a book (with validation) ---
+        page.get_by_role("link", name="New book").first.click()
+        page.get_by_role("button", name="Create book").click()
+        expect(page.locator(".form-error")).to_have_text("The title is required.")
+        page.fill("input[name=title]", "The Lighthouse Cat")
+        page.fill("input[name=author]", "Test Author")
+        page.fill("textarea[name=description]", "Every night, a small orange cat climbs the lighthouse stairs.")
+        page.fill("input[name=age_min]", "8"); page.fill("input[name=age_max]", "6")
+        page.get_by_role("button", name="Create book").click()
+        expect(page.locator(".form-error")).to_contain_text("lower than")
+        page.fill("input[name=age_min]", "6"); page.fill("input[name=age_max]", "8")
+        page.get_by_role("button", name="Create book").click()
+        expect(page.get_by_role("heading", name="The Lighthouse Cat")).to_be_visible()
+        expect(page.locator(".tab.on")).to_contain_text("Pages")
+        book_url = page.url
+
+        # publishing an empty book is refused by the database
+        page.get_by_role("button", name="Publish").click()
+        expect(page.locator(".toast")).to_contain_text("Add at least one page")
+        errors[:] = [e for e in errors if "PATCH" not in e and "400 (Bad Request)" not in e]   # refused on purpose
+
+        # --- chapters & pages ---
+        page.get_by_role("button", name="Add chapter").click()
+        expect(page.locator(".chapter-card")).to_have_count(1)
+        page.fill(".chapter-title", "The Stairs"); page.locator(".chapter-title").press("Enter")
+        expect(page.locator(".toast")).to_contain_text("Chapter renamed")
+        texts = ["Every night, Milo the cat climbs the stairs.\nThere are one hundred stairs.",
+                 "At the top, he checks the big lamp. It is warm and bright.",
+                 "One night, a storm comes. The light goes out!"]
+        for t in texts:
+            page.get_by_role("button", name="Add page").click()
+            page.fill("textarea[name=content]", t)
+            expect(page.locator(".page-counter")).to_contain_text("words")
+            page.get_by_role("button", name="Save page").click()
+            expect(page.locator(".modal")).to_have_count(0)
+        expect(page.locator(".page-row")).to_have_count(3)
+        # reorder: move the last page up
+        page.locator(".page-row").nth(2).get_by_role("button", name="Move page up").click()
+        expect(page.locator(".page-row").nth(1)).to_contain_text("storm")
+        page.locator(".page-row").nth(1).get_by_role("button", name="Move page down").click()
+        expect(page.locator(".page-row").nth(2)).to_contain_text("storm")
+        # edit a page
+        page.locator(".page-row").nth(1).get_by_role("button", name="Edit page").click()
+        page.fill("textarea[name=content]", "At the top, he checks the big lamp. It is warm, bright and yellow.")
+        page.get_by_role("button", name="Save page").click()
+        expect(page.locator(".page-row").nth(1)).to_contain_text("yellow")
+        # second chapter + move a page into it
+        page.get_by_role("button", name="Add chapter").click()
+        expect(page.locator(".chapter-card")).to_have_count(2)
+        page.locator(".chapter-title").nth(1).fill("The Storm"); page.locator(".chapter-title").nth(1).press("Enter")
+        page.locator(".page-row").nth(2).locator("select").select_option(index=1)
+        expect(page.locator(".chapter-card").nth(1).locator(".page-row")).to_have_count(1)
+        page.screenshot(path=f"{SHOTS}/21_admin_pages.png", full_page=True)
+
+        # --- quiz ---
+        page.locator(".tab", has_text="Quiz").click()
+        page.get_by_role("button", name="Add question").click()
+        page.fill("textarea[name=prompt]", "What is the cat's name?")
+        page.select_option("select[name=page_id]", index=1)          # after page 1
+        opts = page.locator("input[name=option]")
+        opts.nth(0).fill("Max"); opts.nth(1).fill("Milo"); opts.nth(2).fill("Pip")
+        page.locator("input[name=correct]").nth(1).check()
+        page.get_by_role("button", name="Save question").click()
+        expect(page.locator(".question-card")).to_have_count(1)
+        page.get_by_role("button", name="Add question").click()
+        page.fill("textarea[name=prompt]", "What happens to the light?")
+        opts = page.locator("input[name=option]")
+        opts.nth(0).fill("It goes out"); opts.nth(1).fill("It turns blue")
+        page.get_by_role("button", name="Remove option").nth(2).click()
+        page.get_by_role("button", name="Save question").click()
+        expect(page.locator(".question-card")).to_have_count(2)
+        expect(page.locator(".question-card").nth(1)).to_contain_text("End of book")
+        page.locator(".question-card").nth(1).get_by_role("button", name="Move question up").click()
+        expect(page.locator(".question-card").nth(0)).to_contain_text("light")
+        page.get_by_role("button", name="Publish quiz").click()
+        expect(page.locator(".quiz-bar")).to_contain_text("Live for students")
+        page.screenshot(path=f"{SHOTS}/22_admin_quiz.png", full_page=True)
+
+        # --- cover upload + publish ---
+        page.locator(".tab", has_text="Details").click()
+        page.set_input_files("input[data-input=cover]", str(HERE / "cover.png"))
+        expect(page.locator(".cover-edit img")).to_be_visible()
+        page.get_by_role("button", name="Publish").click()
+        expect(page.locator(".editor-meta")).to_contain_text("Published")
+        page.screenshot(path=f"{SHOTS}/23_admin_details.png", full_page=True)
+
+        # --- preview (nothing saved) ---
+        book_id = book_url.split("/books/")[1].split("/")[0]
+        page.goto(APP + f"/index.html#/preview/{book_id}")
+        expect(page.locator(".preview-banner")).to_be_visible()
+        page.locator(".next-btn").click()
+        expect(page.locator(".page-text")).to_contain_text("Milo")
+        page.locator(".next-btn").click()
+        expect(page.locator(".quiz-q")).to_have_text("What is the cat's name?")
+        page.keyboard.press("2"); page.keyboard.press("Enter")
+        expect(page.locator(".fb-text strong")).to_have_text("Correct!")
+        page.screenshot(path=f"{SHOTS}/24_preview.png")
+        reads = subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c",
+            f"select count(*) from page_reads where book_id = '{book_id}'"], capture_output=True, text=True).stdout.strip()
+        assert reads == "0", f"preview must not record, got {reads}"
+
+        # --- students ---
+        page.goto(APP + "/admin.html#/students")
+        expect(page.locator("tbody tr")).to_have_count(1)
+        page.fill("input[data-input=student-search]", "zzz")
+        expect(page.locator("tbody")).to_contain_text("No students match")
+        page.fill("input[data-input=student-search]", "ana")
+        page.locator("tbody tr.row-link").first.click()
+        expect(page.get_by_role("heading", name="Ana Paula Souza")).to_be_visible()
+        expect(page.locator(".tiles .tile").first).to_contain_text("115")
+        page.get_by_role("button", name="Review", exact=True).first.click()
+        expect(page.locator(".review-list li").first).to_be_visible()
+        page.keyboard.press("Escape")
+        page.screenshot(path=f"{SHOTS}/25_admin_student.png", full_page=True)
+
+        # --- delete a chapter, then delete a whole book ---
+        page.goto(book_url.replace("/pages", "") + "/pages")
+        page.locator(".chapter-card").nth(1).get_by_role("button", name="Delete chapter").click()
+        page.get_by_role("button", name="Delete", exact=True).click()
+        expect(page.locator(".chapter-card")).to_have_count(1)
+        page.goto(APP + "/admin.html#/books/new")
+        page.fill("input[name=title]", "To be deleted")
+        page.get_by_role("button", name="Create book").click()
+        expect(page.get_by_role("heading", name="To be deleted")).to_be_visible()
+        page.locator(".tab", has_text="Details").click()
+        page.get_by_role("button", name="Delete book").click()
+        page.get_by_role("button", name="Delete", exact=True).click()
+        expect(page.get_by_role("heading", name="Books")).to_be_visible()
+        expect(page.locator("tbody tr")).to_have_count(2)
+        page.screenshot(path=f"{SHOTS}/26_admin_books.png", full_page=True)
+
+        # --- the student sees the new book ---
+        sctx = browser.new_context(viewport={"width": 1280, "height": 860}); setup(sctx)
+        sp = sctx.new_page(); watch(sp, "student2")
+        sp.goto(APP + "/index.html#/login")
+        sp.fill("input[name=email]", "ana@test.com"); sp.fill("input[name=password]", "password123")
+        sp.get_by_role("button", name="Sign in").click()
+        expect(sp.locator(".book-card")).to_have_count(2)
+        expect(sp.locator(".book-card img")).to_have_count(1)
+        sp.wait_for_function("() => { const i = document.querySelector('.book-card img'); return i && i.complete; }")
+        assert sp.evaluate("document.querySelector('.book-card img').naturalWidth") == 90, "cover image loads"
+        sp.screenshot(path=f"{SHOTS}/27_student_library.png")
+        # direct API abuse from the student's browser is refused by RLS
+        res = sp.evaluate("""async () => {
+          const key = Object.keys(localStorage).find(k => k.includes('auth-token'));
+          const tok = JSON.parse(localStorage.getItem(key)).access_token;
+          const h = { apikey: 'anon', Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json', Prefer: 'return=representation' };
+          const a = await fetch('http://localhost:54321/rest/v1/quiz_answer_keys?select=*', { headers: h }).then(r => r.json());
+          const b = await fetch('http://localhost:54321/rest/v1/books', { method: 'POST', headers: h, body: JSON.stringify({ title: 'hack' }) }).then(r => r.status);
+          const c = await fetch('http://localhost:54321/rest/v1/profiles?id=neq.00000000-0000-0000-0000-000000000000', { method: 'PATCH', headers: h, body: JSON.stringify({ role: 'admin' }) }).then(r => r.status);
+          const d = await fetch('http://localhost:54321/rest/v1/rpc/admin_list_students', { method: 'POST', headers: h, body: '{}' }).then(r => r.status);
+          return { keys: a.length, insertBook: b, promote: c, adminRpc: d };
+        }""")
+        print("OK abuse blocked", res)
+        assert res["keys"] == 0 and res["insertBook"] >= 400 and res["promote"] >= 400 and res["adminRpc"] >= 400, res
+        errors[:] = [e for e in errors if not e.startswith("[student2]")]   # the abuse calls above fail on purpose
+        print("OK admin flow")
+    except Exception:
+        page.screenshot(path=f"{SHOTS}/FAIL_admin.png")
+        print("FAIL URL", page.url); print("BODY", page.inner_text("body")[:600]); print("ERRS", errors)
+        raise
+    browser.close()
+print("ERRORS:" if errors else "NO ERRORS", *errors, sep="\n  ")

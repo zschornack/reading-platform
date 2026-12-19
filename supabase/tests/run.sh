@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Runs the database tests on a local, throwaway PostgreSQL database.
+# Usage: supabase/tests/run.sh   (needs psql and a local server; uses database rp_test)
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+PSQL=${PSQL:-"sudo -u postgres psql"}
+$PSQL -q -c "drop database if exists rp_test" -c "create database rp_test"
+$PSQL -q -v ON_ERROR_STOP=1 -d rp_test \
+  -f supabase/tests/00_supabase_stubs.sql \
+  -f supabase/migrations/0001_schema.sql \
+  -f supabase/migrations/0002_functions.sql \
+  -f supabase/migrations/0003_security.sql \
+  -f supabase/seed.sql \
+  -f supabase/tests/10_tests.sql

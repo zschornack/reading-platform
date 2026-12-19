@@ -1,0 +1,139 @@
+/* Shared UI helpers (student app + admin dashboard). */
+import { coverUrl } from "./api.js";
+
+export const $ = (sel, el = document) => el.querySelector(sel);
+export const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+export const esc = (s) =>
+  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+export function formatDuration(ms) {
+  const totalSec = Math.round((ms || 0) / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h) return `${h}h ${m}m`;
+  if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+export const formatNumber = (n) => Number(n || 0).toLocaleString("en-US");
+export function formatDate(iso, opts = { day: "numeric", month: "short", year: "numeric" }) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-GB", opts);
+}
+export function formatDateTime(iso) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+export function timeAgo(iso) {
+  if (!iso) return "never";
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`;
+  return formatDate(iso);
+}
+export const ageLabel = (b) =>
+  b.age_min != null && b.age_max != null
+    ? b.age_min === b.age_max ? `Age ${b.age_min}` : `Ages ${b.age_min}–${b.age_max}`
+    : b.age_min != null ? `Ages ${b.age_min}+` : b.age_max != null ? `Up to ${b.age_max}` : "All ages";
+
+/* ---------- Icons (inline SVG) ---------- */
+const svg = (path, size = 22, extra = "") =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${path}</svg>`;
+export const ICON = {
+  pause: (s) => `<svg width="${s || 22}" height="${s || 22}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="2"/><rect x="14" y="4" width="4" height="16" rx="2"/></svg>`,
+  play: (s) => svg('<path d="M7 4.5v15l12-7.5z"/>', s),
+  left: (s) => svg('<path d="M15 18l-6-6 6-6"/>', s),
+  right: (s) => svg('<path d="M9 18l6-6-6-6"/>', s),
+  up: (s) => svg('<path d="M18 15l-6-6-6 6"/>', s),
+  down: (s) => svg('<path d="M6 9l6 6 6-6"/>', s),
+  close: (s) => svg('<path d="M18 6L6 18M6 6l12 12"/>', s),
+  check: (s) => svg('<path d="M20 6L9 17l-5-5"/>', s),
+  bookmark: (s) => svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>', s),
+  moon: (s) => svg('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>', s),
+  sun: (s) => svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>', s),
+  library: (s) => svg('<path d="M4 4v16M9 4v16M14 4l5 16"/>', s),
+  keyboard: (s) => svg('<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M8 16h8"/>', s),
+  chart: (s) => svg('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>', s),
+  user: (s) => svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>', s),
+  users: (s) => svg('<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/>', s),
+  book: (s) => svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>', s),
+  lock: (s) => svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', s),
+  flame: (s) => svg('<path d="M12 22c4 0 7-3 7-7 0-5-5-7-5-12-3 2-4 5-4 7-1-1-2-2-2-4-2 2-3 5-3 9 0 4 3 7 7 7z"/>', s),
+  logout: (s) => svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>', s),
+  shield: (s) => svg('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>', s),
+  plus: (s) => svg('<path d="M12 5v14M5 12h14"/>', s),
+  edit: (s) => svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>', s),
+  trash: (s) => svg('<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>', s),
+  eye: (s) => svg('<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/>', s),
+  image: (s) => svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>', s),
+  quiz: (s) => svg('<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>', s),
+  text: (s) => svg('<path d="M4 7V4h16v3M9 20h6M12 4v16"/>', s),
+  focus: (s) => svg('<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><path d="M8 12h8"/>', s),
+  page: (s) => svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>', s),
+  refresh: (s) => svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>', s),
+};
+
+/* ---------- Covers ---------- */
+export function cover(book, cls = "") {
+  const url = coverUrl(book.cover_path);
+  const inner = url ? `<img src="${esc(url)}" alt="" loading="lazy">` : `<span class="cover-title">${esc(book.title)}</span>`;
+  return `<div class="cover ${cls}" style="--c:${esc(book.cover_color || "#BFE3EE")}">${inner}</div>`;
+}
+
+export function progressRing(pct, size = 26) {
+  const r = size / 2 - 3.5, C = 2 * Math.PI * r;
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-bg"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
+  </svg>`;
+}
+
+/* ---------- Feedback ---------- */
+export function toast(msg, kind = "info") {
+  let t = $(".toast");
+  if (!t) {
+    t = document.createElement("div");
+    t.className = "toast";
+    t.setAttribute("role", "status");
+    t.setAttribute("aria-live", "polite");
+    document.body.appendChild(t);
+  }
+  t.textContent = msg;
+  t.dataset.kind = kind;
+  t.classList.remove("show");
+  void t.offsetWidth;
+  t.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove("show"), kind === "error" ? 4500 : 2600);
+}
+
+export const loadingView = (label = "Loading…") =>
+  `<div class="state-view"><div class="spinner" aria-hidden="true"></div><p class="muted">${esc(label)}</p></div>`;
+export const errorView = (msg, retryAction = "retry") =>
+  `<div class="state-view"><p class="state-title">Something went wrong</p><p class="muted">${esc(msg)}</p>
+   <button class="btn btn-primary" data-action="${retryAction}">${ICON.refresh(18)} Try again</button></div>`;
+export const emptyView = (title, sub = "", extra = "") =>
+  `<div class="state-view empty"><p class="state-title">${esc(title)}</p>${sub ? `<p class="muted">${esc(sub)}</p>` : ""}${extra}</div>`;
+
+/* Theme is a per-device preference. */
+export function initTheme() {
+  let theme = "dark";
+  try { theme = localStorage.getItem("rp_theme") || "dark"; } catch {}
+  document.documentElement.dataset.theme = theme;
+  return theme;
+}
+export function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  try { localStorage.setItem("rp_theme", theme); } catch {}
+}
+export const currentTheme = () => document.documentElement.dataset.theme || "dark";
+
+/* Shown when js/config.js still has placeholder values. */
+export function notConfiguredView() {
+  return `<main class="page narrow"><div class="auth-card">
+    <h1>Almost there</h1>
+    <p class="muted">Add your Supabase project URL and anon key to <code>js/config.js</code>, then reload. Setup steps are in <code>README.md</code>.</p>
+  </div></main>`;
+}
