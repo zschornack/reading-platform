@@ -8,4 +8,4 @@
    ========================================================================== */
 
 export const SUPABASE_URL = "https://imrohafifoxufjvcoorb.supabase.co";
-export const SUPABASE_ANON_KEY = "sb_secret_BpXLrWPdJNIQs2dH5H5anw_wcWCp4tI";
+export const SUPABASE_ANON_KEY = "sb_publishable_6TIREK-JeYi74GCE1bb99w_5yqXjOSl";
