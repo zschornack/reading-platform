@@ -1,6 +1,6 @@
 # Reading Platform
 
-An English reading platform where students read at their own pace, have their
+An English reading platform where students read at their own pace, have their  
 reading speed measured in the background, answer comprehension quizzes and follow
 their progress. The owner manages books, pages and quizzes and follows every
 student from an admin dashboard.
