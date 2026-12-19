@@ -7,5 +7,5 @@
    Security (see supabase/migrations). Never put the service_role key here.
    ========================================================================== */
 
-export const SUPABASE_URL = "https://YOUR-PROJECT-REF.supabase.co";
-export const SUPABASE_ANON_KEY = "YOUR-ANON-KEY";
+export const SUPABASE_URL = "https://imrohafifoxufjvcoorb.supabase.co";
+export const SUPABASE_ANON_KEY = "sb_secret_BpXLrWPdJNIQs2dH5H5anw_wcWCp4tI";
