@@ -12,10 +12,11 @@ echo 'export const createClient = supabase.createClient;' >> supabase-esm.js
 $PSQL -q -c "drop database if exists rp_e2e" -c "create database rp_e2e" >/dev/null
 $PSQL -q -v ON_ERROR_STOP=1 -d rp_e2e -f "$ROOT/supabase/tests/00_supabase_stubs.sql" \
   -f "$ROOT/supabase/migrations/0001_schema.sql" -f "$ROOT/supabase/migrations/0002_functions.sql" \
-  -f "$ROOT/supabase/migrations/0003_security.sql" -f "$ROOT/supabase/seed.sql" >/dev/null
+  -f "$ROOT/supabase/migrations/0003_security.sql" -f "$ROOT/supabase/migrations/0004_qa_fixes.sql" -f "$ROOT/supabase/seed.sql" >/dev/null
 node server.mjs "$ROOT" > server.log 2>&1 & SERVER=$!
 trap 'kill $SERVER' EXIT
 sleep 1.5
 mkdir -p shots
 python3 e2e_student.py
 python3 e2e_admin.py
+python3 e2e_regressions.py

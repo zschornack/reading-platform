@@ -17,7 +17,7 @@
 import * as api from "./lib/api.js";
 import { splitParagraphs, splitSentences, countWords } from "./lib/text.js";
 import { Stopwatch, PageMeasure, wpmOf } from "./lib/wpm.js";
-import { $, $$, esc, ICON, cover, formatDuration, toast, setTheme, currentTheme, loadingView, errorView } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, formatDuration, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab } from "./lib/util.js";
 
 const NEW_SESSION_AFTER_MS = 30 * 60 * 1000;
 const PENDING_KEY = "rp_pending_reads";
@@ -306,7 +306,7 @@ export const Reader = {
     if (this.checked || s.type !== "question" || this.answers.has(s.q.id) || this.busy) return;
     if (i < 0 || i >= s.q.options.length) return;
     this.selected = i;
-    $$(".option", this.$stage).forEach((b, j) => b.classList.toggle("selected", j === i));
+    $$(".option", this.$stage).forEach((b, j) => { b.classList.toggle("selected", j === i); b.setAttribute("aria-checked", String(j === i)); });
     this.renderBottom();
   },
 
@@ -344,6 +344,7 @@ export const Reader = {
       btn.disabled = true;
       const id = q.options[i].id;
       btn.classList.toggle("selected", false);
+      btn.setAttribute("aria-checked", String(id === a.selected_option_id));
       if (id === a.correct_option_id) btn.classList.add("correct");
       else if (id === a.selected_option_id) btn.classList.add("wrong");
     });
@@ -398,9 +399,12 @@ export const Reader = {
     this.renderPause();
   },
   resume() {
+    const wasOpen = !!$(".pause", this.$root);
     this.paused = false;
     $(".pause", this.$root)?.remove();
     this.syncClock();
+    // focus goes back to the reader's main button, so Enter keeps meaning "Next"
+    if (wasOpen) $("#bottom [data-r=primary]", this.$root)?.focus({ preventScroll: true });
   },
 
   /* ==================== Rendering ==================== */
@@ -461,8 +465,8 @@ export const Reader = {
       const q = s.q, a = this.answers.get(q.id);
       html = `<div class="center-view quiz">
         <p class="quiz-label">Quick check</p>
-        <h2 class="quiz-q">${esc(q.prompt)}</h2>
-        <div class="options" role="radiogroup">
+        <h2 class="quiz-q" id="quiz-q">${esc(q.prompt)}</h2>
+        <div class="options" role="radiogroup" aria-labelledby="quiz-q">
           ${q.options.map((o, i) => `<button class="option" data-r="option" data-i="${i}" role="radio" aria-checked="false"><span class="key">${i + 1}</span><span>${esc(o.text)}</span></button>`).join("")}
         </div>
       </div>`;
@@ -636,23 +640,23 @@ export const Reader = {
           ${row("<kbd>Esc</kbd> <kbd>P</kbd>", "Pause / resume")}
         </div>`;
     } else if (this.panel === "display") {
-      const opt = (r, val, label, on) => `<button class="seg ${on ? "on" : ""}" data-r="${r}" data-v="${val}">${label}</button>`;
+      const opt = (r, val, label, on, name = "") => `<button class="seg ${on ? "on" : ""}" data-r="${r}" data-v="${val}" aria-pressed="${on}" ${name ? `aria-label="${name}"` : ""}>${label}</button>`;
       left = `
         <button class="pm-item" data-r="panel" data-panel="main">${ICON.left(20)}<span>Back</span></button>
         <div class="display-panel">
           <p class="pm-label">Reading mode</p>
-          <div class="segmented">
+          <div class="segmented" role="group" aria-label="Reading mode">
             ${opt("mode", "page", `${ICON.page(16)} Whole page`, this.mode === "page")}
             ${opt("mode", "focus", `${ICON.focus(16)} One sentence`, this.mode === "focus")}
           </div>
           <p class="pm-label">Text size</p>
-          <div class="segmented">
-            ${opt("fs", "s", "A", this.fontSize === "s")}
-            ${opt("fs", "m", '<span style="font-size:1.2em">A</span>', this.fontSize === "m")}
-            ${opt("fs", "l", '<span style="font-size:1.45em">A</span>', this.fontSize === "l")}
+          <div class="segmented" role="group" aria-label="Text size">
+            ${opt("fs", "s", "A", this.fontSize === "s", "Small text")}
+            ${opt("fs", "m", '<span style="font-size:1.2em">A</span>', this.fontSize === "m", "Medium text")}
+            ${opt("fs", "l", '<span style="font-size:1.45em">A</span>', this.fontSize === "l", "Large text")}
           </div>
           <p class="pm-label">Theme</p>
-          <div class="segmented">
+          <div class="segmented" role="group" aria-label="Theme">
             ${opt("theme", "light", `${ICON.sun(16)} Day`, !dark)}
             ${opt("theme", "dark", `${ICON.moon(16)} Night`, dark)}
           </div>
@@ -671,18 +675,21 @@ export const Reader = {
     const el = document.createElement("div");
     el.className = "pause";
     el.setAttribute("role", "dialog");
-    el.setAttribute("aria-label", "Paused");
+    el.setAttribute("aria-label", "Reading paused");
+    el.setAttribute("aria-modal", "true");
     el.innerHTML = `
       <div class="pm-left">${left}</div>
       <div class="pm-cover">${cover(b, "cover-tilt")}</div>
       <div class="pm-right">
-        <div class="rt-text"><strong>${esc(b.title)}</strong><small>${ci + 1}. ${esc(this.chapters[ci].title)}</small></div>
+        <div class="rt-text"><strong>${esc(b.title)}</strong><small>${ci + 1}. ${esc(this.chapters[ci].title || `Chapter ${ci + 1}`)}</small></div>
         <svg class="ring" width="40" height="40" viewBox="0 0 40 40"><title>${Math.round(pct * 100)}% read</title>
           <circle cx="20" cy="20" r="15" class="ring-bg"/>
           <circle cx="20" cy="20" r="15" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
         </svg>
       </div>`;
     this.$root.appendChild(el);
+    // keyboard users land on the first control of the panel they opened
+    $(this.panel === "main" ? "[data-r=resume]" : this.panel === "display" ? ".seg.on" : "[data-r=panel]", el)?.focus({ preventScroll: true });
   },
 };
 
@@ -723,10 +730,14 @@ document.addEventListener("keydown", (e) => {
     if (k === "Escape" || k === "p" || k === "P") {
       e.preventDefault();
       if (Reader.panel !== "main") { Reader.panel = "main"; Reader.renderPause(); } else Reader.resume();
-    }
+    } else trapTab(e, $(".pause", Reader.$root));
     return;
   }
+  // Enter/Space on a focused button (Back, an answer, Read again…) activate
+  // that button, as everywhere else; they mean "Next" only when nothing is focused.
+  const onControl = isNativeControl(e.target) && !e.target.closest("[data-r=primary], .option.selected");
   if (k === "Escape" || k === "p" || k === "P") { e.preventDefault(); Reader.pause(); }
+  else if ((k === "Enter" || k === " ") && onControl) return;
   else if (k === "Enter" || k === " " || k === "ArrowRight") { e.preventDefault(); document.activeElement?.blur(); Reader.primary(); }
   else if (k === "ArrowLeft") { e.preventDefault(); Reader.back(); }
   else if (/^[1-9]$/.test(k)) Reader.selectOption(Number(k) - 1);

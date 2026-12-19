@@ -76,10 +76,20 @@ export const ICON = {
 };
 
 /* ---------- Covers ---------- */
+/* The title is always in the markup: it shows when there is no image, and
+   takes the image's place if the image fails to load (see listener below). */
 export function cover(book, cls = "") {
   const url = coverUrl(book.cover_path);
-  const inner = url ? `<img src="${esc(url)}" alt="" loading="lazy">` : `<span class="cover-title">${esc(book.title)}</span>`;
-  return `<div class="cover ${cls}" style="--c:${esc(book.cover_color || "#BFE3EE")}">${inner}</div>`;
+  const title = `<span class="cover-title">${esc(book.title)}</span>`;
+  const inner = url ? `${title}<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : title;
+  // decorative: every place that shows a cover also shows the title as text
+  return `<div class="cover ${cls}" style="--c:${esc(book.cover_color || "#BFE3EE")}" aria-hidden="true">${inner}</div>`;
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("error", (e) => {
+    const img = e.target;
+    if (img instanceof HTMLImageElement && img.parentElement?.classList.contains("cover")) img.remove();
+  }, true);
 }
 
 export function progressRing(pct, size = 26) {
@@ -116,6 +126,35 @@ export const errorView = (msg, retryAction = "retry") =>
    <button class="btn btn-primary" data-action="${retryAction}">${ICON.refresh(18)} Try again</button></div>`;
 export const emptyView = (title, sub = "", extra = "") =>
   `<div class="state-view empty"><p class="state-title">${esc(title)}</p>${sub ? `<p class="muted">${esc(sub)}</p>` : ""}${extra}</div>`;
+
+/* ---------- Dialogs ----------
+   Moves focus into a dialog when it opens, keeps Tab inside it and gives
+   focus back to whatever opened it when it closes. */
+let lastFocus = null;
+export function focusDialog(dialog, preferred) {
+  if (!dialog) return;
+  if (!dialog.contains(document.activeElement)) lastFocus = document.activeElement;
+  const target = (preferred && dialog.querySelector(preferred)) || focusables(dialog)[0];
+  target?.focus({ preventScroll: true });
+}
+export function restoreFocus() {
+  if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true });
+  lastFocus = null;
+}
+const focusables = (root) =>
+  $$('a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])', root)
+    .filter((el) => el.offsetParent !== null || el === document.activeElement);
+export function trapTab(e, dialog) {
+  if (e.key !== "Tab" || !dialog) return;
+  const list = focusables(dialog);
+  if (!list.length) return;
+  const first = list[0], last = list[list.length - 1];
+  if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+}
+
+/* True when the key event belongs to a control that handles Enter/Space itself. */
+export const isNativeControl = (el) => !!el?.closest?.("button, a[href], input, select, textarea, summary, [role=button]");
 
 /* Theme is a per-device preference. */
 export function initTheme() {

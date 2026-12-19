@@ -12,6 +12,7 @@ import * as api from "./lib/api.js";
 import {
   $, esc, ICON, cover, progressRing, toast, ageLabel, formatDuration, formatNumber,
   loadingView, errorView, emptyView, initTheme, setTheme, currentTheme, notConfiguredView,
+  focusDialog, restoreFocus, trapTab,
 } from "./lib/util.js";
 import { statsDashboard, attemptReview } from "./lib/stats-view.js";
 import { Reader, flushPendingReads } from "./reader.js";
@@ -107,9 +108,28 @@ function renderCurrent() {
   renderPage(body);
 }
 
+/* Pages are re-rendered as a whole; keep keyboard focus on the same control
+   (a filter chip, the theme button…) so keyboard users don't lose their place. */
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  for (const a of ["data-action", "data-input"]) {
+    const v = el.getAttribute?.(a);
+    if (v) return `[${a}="${v}"]${el.dataset.id ? `[data-id="${el.dataset.id}"]` : ""}`;
+  }
+  return null;
+}
 function renderPage(body) {
+  const key = focusKey(document.activeElement);
+  const hadOverlay = !!$(".book-modal");
   app().innerHTML = header() + body + bookOverlay() + `<div id="modal-root"></div>`;
   document.body.classList.toggle("no-scroll", !!state.overlayBookId);
+  if (state.overlayBookId && !hadOverlay) focusDialog($(".book-modal"), "[data-action=read-book]");
+  else if (!state.overlayBookId && hadOverlay) restoreFocusTo(state.lastOpenedBook);
+  else if (key) $(key)?.focus({ preventScroll: true });
+}
+function restoreFocusTo(bookId) {
+  const card = bookId && $(`.book-card[data-id="${bookId}"]`);
+  if (card) card.focus({ preventScroll: true }); else restoreFocus();
 }
 
 /* ==========================================================================
@@ -303,8 +323,8 @@ function filters({ withSearch = false } = {}) {
     `<button class="filter ${state[key] === f.id ? "on" : ""}" data-action="${action}" data-id="${f.id}" aria-pressed="${state[key] === f.id}">${f.label}</button>`).join("");
   return `<div class="filter-bar">
     ${withSearch ? `<input class="search" type="search" placeholder="Search books…" value="${esc(state.search)}" data-input="search" aria-label="Search books">` : ""}
-    <div class="filters">${chips(STATUS_FILTERS, "statusFilter", "status-filter")}</div>
-    <div class="filters">${chips(AGE_FILTERS, "ageFilter", "filter")}</div>
+    <div class="filters" role="group" aria-label="Reading status">${chips(STATUS_FILTERS, "statusFilter", "status-filter")}</div>
+    <div class="filters" role="group" aria-label="Age">${chips(AGE_FILTERS, "ageFilter", "filter")}</div>
   </div>`;
 }
 
@@ -341,7 +361,6 @@ function homePage() {
   <main class="page">
     <section class="hero">
       <div>
-        <p class="eyebrow">Welcome</p>
         <h1>Hi, <span class="student-name">${esc(firstName())}</span></h1>
         <p class="hero-sub">Pick a story and read at your own pace.</p>
         <button class="btn btn-primary btn-lg" data-action="start-reading" ${state.library.length ? "" : "disabled"}>${startLabel}</button>
@@ -377,11 +396,11 @@ function bookOverlay() {
   const pct = Math.round(bookPct(b) * 100);
   return `
   <div class="overlay" data-action="close-overlay-bg">
-    <div class="book-modal" style="--c:${esc(b.cover_color)}" role="dialog" aria-modal="true" aria-label="${esc(b.title)}">
+    <div class="book-modal" style="--c:${esc(b.cover_color)}" role="dialog" aria-modal="true" aria-labelledby="book-modal-title">
       <button class="icon-btn modal-close" data-action="close-overlay" aria-label="Close">${ICON.close(20)}</button>
       ${cover(b, "cover-lg")}
       <div class="modal-body">
-        <h2>${esc(b.title)}</h2>
+        <h2 id="book-modal-title">${esc(b.title)}</h2>
         ${b.author ? `<p class="muted book-author">${esc(b.author)}</p>` : ""}
         <div class="modal-tags">
           <span class="tag tag-age">${esc(ageLabel(b))}</span>
@@ -474,15 +493,17 @@ async function submitProfile(form) {
 function openModal(title, html) {
   const root = $("#modal-root");
   if (!root) return;
-  root.innerHTML = `<div class="overlay" data-action="close-modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <div class="modal-head"><h2>${esc(title)}</h2><button class="icon-btn" data-action="close-modal" aria-label="Close">${ICON.close(20)}</button></div>
+  root.innerHTML = `<div class="overlay" data-action="close-modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head"><h2 id="modal-title">${esc(title)}</h2><button class="icon-btn" data-action="close-modal" aria-label="Close">${ICON.close(20)}</button></div>
     <div class="modal-content">${html}</div></div></div>`;
   document.body.classList.add("no-scroll");
+  focusDialog($(".modal", root), "[data-action=close-modal]");
 }
 function closeModal() {
   const root = $("#modal-root");
   if (root) root.innerHTML = "";
   document.body.classList.toggle("no-scroll", !!state.overlayBookId);
+  restoreFocus();
 }
 
 /* ==========================================================================
@@ -505,7 +526,9 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("click", async (e) => {
-  if (Reader.active || QuizRunner.active || !state.session) return;
+  if (Reader.active || QuizRunner.active) return;
+  // the boot error screen ("Try again") can appear before anyone is signed in
+  if (!state.session) { if (e.target.closest('[data-action="retry"]')) location.reload(); return; }
   const el = e.target.closest("[data-action]");
 
   if (state.accountMenuOpen && !e.target.closest(".account")) {
@@ -525,13 +548,14 @@ document.addEventListener("click", async (e) => {
     case "toggle-account":
       state.accountMenuOpen = !state.accountMenuOpen;
       renderCurrent();
+      if (state.accountMenuOpen && e.detail === 0) $(".menu .menu-item")?.focus();  // opened from the keyboard
       break;
     case "sign-out":
       try { await api.auth.signOut(); } catch (err) { toast(err.message, "error"); }
       break;
     case "filter": state.ageFilter = el.dataset.id; renderCurrent(); break;
     case "status-filter": state.statusFilter = el.dataset.id; renderCurrent(); break;
-    case "open-book": state.overlayBookId = el.dataset.id; renderCurrent(); break;
+    case "open-book": state.overlayBookId = el.dataset.id; state.lastOpenedBook = el.dataset.id; renderCurrent(); break;
     case "close-overlay":
     case "close-overlay-bg":
       state.overlayBookId = null;
@@ -546,7 +570,7 @@ document.addEventListener("click", async (e) => {
       if (inProgress) location.hash = `#/read/${inProgress.id}`;
       else {
         const next = state.library.find((b) => bookStatus(b) === "unread") || state.library[0];
-        if (next) { state.overlayBookId = next.id; renderCurrent(); }
+        if (next) { state.overlayBookId = next.id; state.lastOpenedBook = null; renderCurrent(); }
       }
       break;
     }
@@ -555,7 +579,8 @@ document.addEventListener("click", async (e) => {
       if (!b) return;
       el.disabled = true;
       try {
-        if (bookStatus(b) === "read") await api.startNewPass(b.id);
+        // a finished book starts a new read-through; one already restarted (nothing read yet) is reused
+        if (b.progress?.status === "completed") await api.startNewPass(b.id);
         state.overlayBookId = null;
         location.hash = `#/read/${b.id}`;
       } catch (err) {
@@ -584,12 +609,26 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (Reader.active || QuizRunner.active || e.key !== "Escape") return;
+  if (Reader.active || QuizRunner.active) return;
+  const dialog = $("#modal-root .modal") || $(".book-modal");
+  if (e.key === "Tab") return trapTab(e, dialog);
+  // account menu: arrow keys move between items
+  if (state.accountMenuOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    const items = [...document.querySelectorAll(".menu .menu-item")];
+    if (!items.length) return;
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+    return;
+  }
+  if (e.key !== "Escape") return;
   if ($("#modal-root")?.innerHTML) return closeModal();
   if (state.overlayBookId || state.accountMenuOpen) {
+    const fromMenu = state.accountMenuOpen;
     state.overlayBookId = null;
     state.accountMenuOpen = false;
     renderCurrent();
+    if (fromMenu) $(".account-btn")?.focus();
   }
 });
 

@@ -14,6 +14,7 @@ import * as api from "./lib/api.js";
 import {
   $, $$, esc, ICON, cover, toast, ageLabel, formatDuration, formatNumber, formatDate, timeAgo,
   loadingView, errorView, emptyView, initTheme, setTheme, currentTheme, notConfiguredView,
+  focusDialog, restoreFocus, trapTab,
 } from "./lib/util.js";
 import { countWords, splitSentences } from "./lib/text.js";
 import { statsDashboard, attemptReview } from "./lib/stats-view.js";
@@ -83,23 +84,35 @@ function renderRoute(section, id, tab) {
   if (section === "students") return render(studentPage());
 }
 
+/* Re-renders keep keyboard focus on the same control (move up/down, tabs…). */
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  for (const a of ["data-a", "data-input"]) {
+    const v = el.getAttribute?.(a);
+    if (v) return `[${a}="${v}"]${el.dataset.id ? `[data-id="${el.dataset.id}"]` : ""}`;
+  }
+  return null;
+}
 function render(body) {
   const sec = state.route[0];
-  const nav = (id, label, icon) => `<a href="#/${id}" class="nav-link ${sec === id ? "active" : ""}">${icon}<span>${label}</span></a>`;
+  const key = focusKey(document.activeElement);
+  const nav = (id, label, icon) =>
+    `<a href="#/${id}" class="nav-link ${sec === id ? "active" : ""}" ${sec === id ? 'aria-current="page"' : ""} title="${label}">${icon}<span>${label}</span></a>`;
   app().innerHTML = `
-  <header class="topbar">
-    <a href="#/dashboard" class="brand"><span class="brand-mark">${ICON.shield(18)}</span><span class="brand-name">Admin</span></a>
-    <nav class="nav">
+  <header class="topbar admin-top">
+    <a href="#/dashboard" class="brand" aria-label="Admin dashboard"><span class="brand-mark">${ICON.shield(18)}</span><span class="brand-name">Admin</span></a>
+    <nav class="nav" aria-label="Admin">
       ${nav("dashboard", "Dashboard", ICON.chart(18))}
       ${nav("books", "Books", ICON.library(18))}
       ${nav("students", "Students", ICON.users(18))}
-      <a class="nav-link" href="index.html" title="Open the student app">${ICON.book(18)}<span>Student app</span></a>
-      <button class="icon-btn" data-a="theme" aria-label="Toggle dark mode">${currentTheme() === "dark" ? ICON.sun(18) : ICON.moon(18)}</button>
+      <a class="nav-link" href="index.html" title="Student app">${ICON.book(18)}<span>Student app</span></a>
+      <button class="icon-btn" data-a="theme" aria-label="Toggle dark mode" title="Toggle dark mode">${currentTheme() === "dark" ? ICON.sun(18) : ICON.moon(18)}</button>
       <button class="icon-btn" data-a="sign-out" aria-label="Log out" title="Log out">${ICON.logout(18)}</button>
     </nav>
   </header>
   <main class="page admin">${body}</main>
   <div id="modal-root"></div>`;
+  if (key) $(key)?.focus({ preventScroll: true });
 }
 
 /* ==========================================================================
@@ -147,13 +160,13 @@ function dashboardPage() {
   <div class="stats-grid two">
     <section class="panel"><div class="panel-head"><h3>Recent readers</h3><a class="link-btn" href="#/students">All students</a></div>
       ${recent.length ? `<div class="table-wrap"><table class="table"><tbody>${recent.map((s) => `
-        <tr class="row-link" data-href="#/students/${s.id}"><td><b>${esc(s.full_name || s.email)}</b></td>
+        <tr class="row-link" data-href="#/students/${s.id}"><td><a class="row-title" href="#/students/${s.id}">${esc(s.full_name || s.email)}</a></td>
         <td class="num">${s.avg_wpm ?? "—"} WPM</td><td class="muted">${timeAgo(s.last_read_at)}</td></tr>`).join("")}</tbody></table></div>`
         : emptyView("No reading activity yet")}
     </section>
-    <section class="panel"><div class="panel-head"><h3>Books</h3><a class="link-btn" href="#/books">Manage books</a></div>
+    <section class="panel dash-books"><div class="panel-head"><h3>Books</h3><a class="link-btn" href="#/books">Manage books</a></div>
       ${books.length ? `<div class="table-wrap"><table class="table"><tbody>${books.slice(0, 6).map((b) => `
-        <tr class="row-link" data-href="#/books/${b.id}"><td><div class="book-cell">${cover(b, "cover-xs")}<span>${esc(b.title)}</span></div></td>
+        <tr class="row-link" data-href="#/books/${b.id}"><td><div class="book-cell">${cover(b, "cover-xs")}<a class="row-title" href="#/books/${b.id}">${esc(b.title)}</a></div></td>
         <td>${statusPill(b.status)}</td><td class="num">${b.page_count} pages</td></tr>`).join("")}</tbody></table></div>`
         : emptyView("No books yet", "", `<a class="btn btn-primary btn-sm" href="#/books/new">${ICON.plus(16)} Add the first book</a>`)}
     </section>
@@ -169,13 +182,13 @@ function booksPage() {
   const books = state.data;
   const rows = books.map((b) => `
     <tr class="row-link" data-href="#/books/${b.id}">
-      <td><div class="book-cell">${cover(b, "cover-xs")}<span>${esc(b.title)}${b.author ? `<small class="muted block">${esc(b.author)}</small>` : ""}</span></div></td>
+      <td><div class="book-cell">${cover(b, "cover-xs")}<span><a class="row-title" href="#/books/${b.id}">${esc(b.title)}</a>${b.author ? `<small class="muted block">${esc(b.author)}</small>` : ""}</span></div></td>
       <td>${statusPill(b.status)}</td>
       <td>${esc(ageLabel(b))}</td>
       <td class="num">${b.page_count}</td>
       <td class="num">${formatNumber(b.word_count)}</td>
       <td>${b.quiz ? `${b.quiz.count} question${b.quiz.count === 1 ? "" : "s"} · ${b.quiz.status === "published" ? "live" : "draft"}` : '<span class="muted">—</span>'}</td>
-      <td class="muted">${formatDate(b.updated_at)}</td>
+      <td class="muted nowrap">${formatDate(b.updated_at)}</td>
     </tr>`).join("");
   return `
   <div class="section-head page-title"><h1>Books</h1>
@@ -246,7 +259,7 @@ function detailsForm(b, isNew) {
         <h3>Cover</h3>
         ${cover(b, "cover-edit")}
         <label class="btn btn-ghost btn-sm file-btn">${ICON.image(16)} ${b.cover_path ? "Replace image" : "Upload image"}
-          <input type="file" accept="image/jpeg,image/png,image/webp" data-input="cover" hidden></label>
+          <input type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" data-input="cover"></label>
         ${b.cover_path ? `<button class="link-btn" data-a="remove-cover">Remove image</button>` : ""}
         <p class="muted small">JPG, PNG or WebP, up to 5 MB. Portrait (3:4) works best. Without an image, the card colour and title are shown.</p>
       </section>
@@ -336,7 +349,6 @@ function pageModal(page, chapterId) {
       </div>
     </form>`, { wide: true });
   updatePageCounter();
-  $("textarea[name=content]")?.focus();
 }
 function updatePageCounter() {
   const ta = $("textarea[data-input=page-text]");
@@ -399,8 +411,8 @@ function questionModal(q) {
   const options = q ? q.options.map((o) => ({ text: o.text, correct: o.id === q.correct_option_id })) : [{ text: "", correct: true }, { text: "", correct: false }, { text: "", correct: false }];
   const opt = (o, i) => `
     <div class="option-edit">
-      <input type="radio" name="correct" value="${i}" ${o.correct ? "checked" : ""} aria-label="Option ${i + 1} is correct">
-      <input class="input" name="option" value="${esc(o.text)}" maxlength="500" placeholder="Option ${i + 1}">
+      <label class="correct-pick"><input type="radio" name="correct" value="${i}" ${o.correct ? "checked" : ""} aria-label="Option ${i + 1} is correct"></label>
+      <input class="input" name="option" value="${esc(o.text)}" maxlength="500" placeholder="Option ${i + 1}" aria-label="Option ${i + 1}">
       <button type="button" class="icon-btn danger" data-a="q-option-remove" aria-label="Remove option">${ICON.close(16)}</button>
     </div>`;
   openModal(q ? "Edit question" : "New question", `
@@ -409,7 +421,7 @@ function questionModal(q) {
       <label class="field"><span>When to ask it</span>
         <select name="page_id">
           <option value="">At the end of the book</option>
-          ${pages.map((p, i) => `<option value="${p.id}" ${q?.page_id === p.id ? "selected" : ""}>After page ${i + 1} — ${esc(p.content.slice(0, 60))}…</option>`).join("")}
+          ${pages.map((p, i) => `<option value="${p.id}" ${q?.page_id === p.id ? "selected" : ""}>After page ${i + 1} — ${esc(p.content.slice(0, 60))}${p.content.length > 60 ? "…" : ""}</option>`).join("")}
         </select></label>
       <div class="field"><span>Options <small class="muted">— mark the correct one</small></span>
         <div class="option-edits">${options.map(opt).join("")}</div>
@@ -427,7 +439,9 @@ function syncOptionButtons() {
   const rows = $$(".option-edit");
   rows.forEach((r, i) => {
     $("input[type=radio]", r).value = i;
+    $("input[type=radio]", r).setAttribute("aria-label", `Option ${i + 1} is correct`);
     $("input[name=option]", r).placeholder = `Option ${i + 1}`;
+    $("input[name=option]", r).setAttribute("aria-label", `Option ${i + 1}`);
     $("[data-a=q-option-remove]", r).disabled = rows.length <= 2;
   });
   const add = $("[data-a=q-option-add]");
@@ -442,15 +456,15 @@ function studentsPage() {
   const list = state.data.filter((s) => !q || `${s.full_name} ${s.email}`.toLowerCase().includes(q));
   const rows = list.map((s) => `
     <tr class="row-link" data-href="#/students/${s.id}">
-      <td><b>${esc(s.full_name || "—")}</b><small class="muted block">${esc(s.email || "")}</small></td>
+      <td><a class="row-title" href="#/students/${s.id}">${esc(s.full_name || s.email || "—")}</a><small class="muted block">${esc(s.email || "")}</small></td>
       <td class="num">${s.avg_wpm ?? "—"}</td>
       <td class="num">${formatNumber(s.words)}</td>
       <td class="num">${formatDuration(s.active_ms)}</td>
       <td class="num">${s.books_completed}</td>
       <td class="num">${s.current_streak}</td>
       <td class="num">${s.quiz_avg != null ? s.quiz_avg + "%" : "—"}</td>
-      <td class="muted">${timeAgo(s.last_read_at)}</td>
-      <td class="muted">${formatDate(s.created_at)}</td>
+      <td class="muted nowrap">${timeAgo(s.last_read_at)}</td>
+      <td class="muted nowrap">${formatDate(s.created_at)}</td>
     </tr>`).join("");
   return `
   <div class="section-head page-title"><h1>Students</h1><span class="muted">${state.data.length} registered</span></div>
@@ -478,15 +492,17 @@ function studentPage() {
    Modal & confirm
    ========================================================================== */
 function openModal(title, html, { wide = false } = {}) {
-  $("#modal-root").innerHTML = `<div class="overlay" data-a="close-modal-bg"><div class="modal ${wide ? "modal-wide" : ""}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-    <div class="modal-head"><h2>${esc(title)}</h2><button class="icon-btn" data-a="close-modal" aria-label="Close">${ICON.close(20)}</button></div>
+  $("#modal-root").innerHTML = `<div class="overlay" data-a="close-modal-bg"><div class="modal ${wide ? "modal-wide" : ""}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head"><h2 id="modal-title">${esc(title)}</h2><button class="icon-btn" data-a="close-modal" aria-label="Close">${ICON.close(20)}</button></div>
     <div class="modal-content">${html}</div></div></div>`;
   document.body.classList.add("no-scroll");
+  focusDialog($("#modal-root .modal"), "textarea, input:not([type=radio]), [data-a=confirm-no]");
 }
 function closeModal() {
   const root = $("#modal-root");
   if (root) root.innerHTML = "";
   document.body.classList.remove("no-scroll");
+  restoreFocus();
 }
 function confirmDialog(title, message, okLabel = "Delete") {
   return new Promise((resolve) => {
@@ -494,7 +510,6 @@ function confirmDialog(title, message, okLabel = "Delete") {
       <button class="btn btn-ghost" data-a="confirm-no">Cancel</button>
       <button class="btn btn-danger" data-a="confirm-yes">${esc(okLabel)}</button></div>`);
     confirmDialog.resolve = (v) => { closeModal(); resolve(v); };
-    $("[data-a=confirm-no]")?.focus();
   });
 }
 
@@ -530,7 +545,10 @@ document.addEventListener("click", async (e) => {
   const id = el.dataset.id;
 
   switch (a) {
-    case "theme": setTheme(currentTheme() === "dark" ? "light" : "dark"); renderRoute(...state.route); break;
+    case "theme":  // swap the icon only: re-rendering would wipe unsaved form edits
+      setTheme(currentTheme() === "dark" ? "light" : "dark");
+      el.innerHTML = currentTheme() === "dark" ? ICON.sun(18) : ICON.moon(18);
+      break;
     case "sign-out": await api.auth.signOut().catch((err) => toast(err.message, "error")); break;
     case "retry": route(); break;
     case "close-modal": case "close-modal-bg":
@@ -602,7 +620,7 @@ document.addEventListener("click", async (e) => {
     case "q-option-add": {
       const wrap = $(".option-edits");
       const i = $$(".option-edit").length;
-      wrap.insertAdjacentHTML("beforeend", `<div class="option-edit"><input type="radio" name="correct" value="${i}"><input class="input" name="option" maxlength="500"><button type="button" class="icon-btn danger" data-a="q-option-remove" aria-label="Remove option">${ICON.close(16)}</button></div>`);
+      wrap.insertAdjacentHTML("beforeend", `<div class="option-edit"><label class="correct-pick"><input type="radio" name="correct" value="${i}"></label><input class="input" name="option" maxlength="500"><button type="button" class="icon-btn danger" data-a="q-option-remove" aria-label="Remove option">${ICON.close(16)}</button></div>`);
       syncOptionButtons();
       $$(".option-edit input[name=option]").pop().focus();
       break;
@@ -720,12 +738,15 @@ document.addEventListener("change", async (e) => {
   if (t.dataset.input === "cover" && t.files?.[0]) {
     const label = t.closest("label");
     label?.classList.add("is-busy");
-    if (await act(null, () => api.admin.uploadCover(state.data.book, t.files[0]), "Cover uploaded")) reloadBook();
+    const ok = await act(null, () => api.admin.uploadCover(state.data.book, t.files[0]), "Cover uploaded");
     label?.classList.remove("is-busy");
+    t.value = "";  // picking the same file again after an error must fire "change"
+    if (ok) reloadBook();
   }
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Tab") trapTab(e, $("#modal-root .modal"));
   if (e.key === "Escape" && $("#modal-root")?.innerHTML) {
     if (confirmDialog.resolve && $("[data-a=confirm-yes]")) { const r = confirmDialog.resolve; confirmDialog.resolve = null; r(false); }
     else closeModal();

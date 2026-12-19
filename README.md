@@ -36,7 +36,9 @@ docs/WPM.md           how reading speed, sessions and streaks are calculated
    1. `supabase/migrations/0001_schema.sql`
    2. `supabase/migrations/0002_functions.sql`
    3. `supabase/migrations/0003_security.sql`
-   4. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+   4. `supabase/migrations/0004_qa_fixes.sql` (fixes from the pre-launch QA pass;
+      also run it if you already ran 0001–0003)
+   5. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
       book. You can delete it later from the admin dashboard.
 
    Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)
@@ -134,8 +136,8 @@ reading, in the student's own time zone.
 
 ```bash
 node --test tests/*.test.mjs   # word counting, sentence splitting, WPM rules
-supabase/tests/run.sh          # database: RLS, grants, functions, streaks (needs local PostgreSQL)
-tests/e2e/run.sh               # full flows in headless Chrome (see the script header)
+supabase/tests/run.sh          # database: RLS, grants, functions, streaks, regressions (needs local PostgreSQL)
+tests/e2e/run.sh               # full flows in headless Chrome, incl. keyboard/focus regressions (see the script header)
 ```
 
 The database and end-to-end tests use a throwaway local database. They never touch

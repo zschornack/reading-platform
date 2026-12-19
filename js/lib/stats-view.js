@@ -11,7 +11,7 @@ const tile = (label, value, sub = "") =>
 export function statsTiles(s) {
   const t = s.totals, q = s.quiz, st = s.streak;
   const minutes = Math.round((s.thresholds.streak_min_ms || 120000) / 60000);
-  return `<div class="tiles">
+  return `<div class="tiles tiles-6">
     ${tile("Average speed", t.avg_wpm ?? "—", "words per minute")}
     ${tile("Words read", formatNumber(t.words), `${formatNumber(t.pages)} pages`)}
     ${tile("Reading time", formatDuration(t.active_ms), `${formatNumber(t.reading_days)} reading day${t.reading_days === 1 ? "" : "s"}`)}
@@ -60,7 +60,7 @@ export function booksTable(s) {
       <td class="num">${formatNumber(b.words)}</td>
       <td class="num">${formatDuration(b.active_ms)}</td>
       <td class="num">${b.best_quiz ? `${b.best_quiz.correct}/${b.best_quiz.total}` : "—"}</td>
-      <td class="muted">${formatDate(b.last_read_at)}</td>
+      <td class="muted nowrap">${formatDate(b.last_read_at)}</td>
     </tr>`;
   }).join("");
   return `<section class="panel"><div class="panel-head"><h3>Books</h3></div>
@@ -72,7 +72,7 @@ export function booksTable(s) {
 export function sessionsTable(s) {
   if (!s.sessions.length) return `<section class="panel"><div class="panel-head"><h3>Reading history</h3></div>${emptyView("No reading sessions yet")}</section>`;
   const rows = s.sessions.map((x) => `<tr>
-      <td>${formatDateTime(x.started_at)}</td>
+      <td class="nowrap">${formatDateTime(x.started_at)}</td>
       <td>${esc(x.book_title)}</td>
       <td class="num">${x.pages}</td>
       <td class="num">${formatNumber(x.words)}</td>
@@ -90,7 +90,7 @@ export function quizTable(s, { reviewAction = "review-attempt" } = {}) {
   const rows = s.quiz_attempts.map((a) => {
     const pct = a.total ? Math.round((a.correct / a.total) * 100) : 0;
     return `<tr>
-      <td>${formatDateTime(a.started_at)}</td>
+      <td class="nowrap">${formatDateTime(a.started_at)}</td>
       <td>${esc(a.book_title)}</td>
       <td>${a.kind === "retake" ? "Retake" : "While reading"}</td>
       <td class="num"><b>${a.correct}/${a.total}</b> <span class="muted">(${pct}%)</span></td>
@@ -121,7 +121,7 @@ export function attemptReview(answers) {
   return `<ol class="review-list">${answers.map((a) => `
     <li class="${a.is_correct ? "ok" : "bad"}">
       <p class="review-q">${esc(a.question_prompt)}</p>
-      <p>${a.is_correct ? ICON.check(16) : ICON.close(16)} Your answer: <b>${esc(a.selected_text)}</b></p>
+      <p>${a.is_correct ? ICON.check(16) : ICON.close(16)} Answer given: <b>${esc(a.selected_text)}</b></p>
       ${a.is_correct ? "" : `<p class="muted">Correct answer: <b>${esc(a.correct_text)}</b></p>`}
     </li>`).join("")}</ol>`;
 }

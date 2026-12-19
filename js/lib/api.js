@@ -13,7 +13,7 @@ function friendly(error) {
     [/Invalid login credentials/i, "Wrong email or password."],
     [/Email not confirmed/i, "Please confirm your email first — check your inbox."],
     [/User already registered/i, "There is already an account with this email."],
-    [/Password should be at least/i, "The password must have at least 6 characters."],
+    [/Password should be at least|weak.?password/i, "That password is too weak. Use at least 8 characters."],
     [/rate limit/i, "Too many attempts. Please wait a minute and try again."],
     [/Failed to fetch|NetworkError|Load failed/i, "No connection. Check your internet and try again."],
     [/JWT expired/i, "Your session expired. Please sign in again."],

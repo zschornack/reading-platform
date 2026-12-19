@@ -4,7 +4,7 @@
    option is revealed only after each answer.
    ========================================================================== */
 import * as api from "./lib/api.js";
-import { $, $$, esc, ICON, cover, toast, loadingView, errorView } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, loadingView, errorView, isNativeControl } from "./lib/util.js";
 import { attemptReview } from "./lib/stats-view.js";
 
 export const QuizRunner = {
@@ -18,6 +18,8 @@ export const QuizRunner = {
     this.selected = null;
     this.result = null;
     this.busy = false;
+    this.questions = null;
+    this.book = null;
     document.body.classList.add("no-scroll");
     const app = document.getElementById("app");
     app.innerHTML = `<div class="reader">${loadingView("Preparing the quiz…")}</div>`;
@@ -26,12 +28,18 @@ export const QuizRunner = {
       if (!questions.length) throw new Error("This quiz has no questions yet.");
       this.attemptId = await api.startQuizAttempt(bookId, "retake");
       const answered = await api.getAttemptAnswers(this.attemptId);
+      // Every current question already answered (e.g. the last one was deleted
+      // while this retake was open): close the attempt so the next visit starts
+      // a fresh retake, and show this one's results.
+      if (questions.every((q) => answered.some((a) => a.question_id === q.id))) {
+        await api.finishQuizAttempt(this.attemptId).catch(() => {});
+      }
       if (!this.active) return;
       this.book = book;
       this.questions = questions;
       this.answers = new Map(answered.map((a) => [a.question_id, a]));
-      this.i = Math.max(0, questions.findIndex((q) => !this.answers.has(q.id)));
-      if (this.answers.size >= questions.length) this.i = questions.length;
+      const next = questions.findIndex((q) => !this.answers.has(q.id));
+      this.i = next < 0 ? questions.length : next;
       this.renderShell();
       this.render();
     } catch (err) {
@@ -71,8 +79,8 @@ export const QuizRunner = {
     const a = this.answers.get(q.id);
     this.$stage.innerHTML = `<div class="center-view quiz">
       <p class="quiz-label">Question ${this.i + 1}</p>
-      <h2 class="quiz-q">${esc(q.prompt)}</h2>
-      <div class="options" role="radiogroup">${q.options.map((o, k) =>
+      <h2 class="quiz-q" id="quiz-q">${esc(q.prompt)}</h2>
+      <div class="options" role="radiogroup" aria-labelledby="quiz-q">${q.options.map((o, k) =>
         `<button class="option" data-q="option" data-i="${k}" role="radio" aria-checked="false"><span class="key">${k + 1}</span><span>${esc(o.text)}</span></button>`).join("")}</div>
     </div>`;
     if (a) this.paint(q, a);
@@ -84,6 +92,7 @@ export const QuizRunner = {
       b.disabled = true;
       b.classList.remove("selected");
       const id = q.options[k].id;
+      b.setAttribute("aria-checked", String(id === a.selected_option_id));
       if (id === a.correct_option_id) b.classList.add("correct");
       else if (id === a.selected_option_id) b.classList.add("wrong");
     });
@@ -109,7 +118,7 @@ export const QuizRunner = {
     const q = this.questions[this.i];
     if (!q || this.answers.has(q.id) || this.busy || k < 0 || k >= q.options.length) return;
     this.selected = k;
-    $$(".option", this.$stage).forEach((b, j) => b.classList.toggle("selected", j === k));
+    $$(".option", this.$stage).forEach((b, j) => { b.classList.toggle("selected", j === k); b.setAttribute("aria-checked", String(j === k)); });
     this.renderBottom();
   },
 
@@ -139,7 +148,7 @@ export const QuizRunner = {
   },
 
   async renderEnd() {
-    const correct = [...this.answers.values()].filter((a) => a.is_correct).length;
+    const correct = this.questions.filter((q) => this.answers.get(q.id)?.is_correct).length;
     this.$stage.innerHTML = `<div class="center-view summary">
       <div class="done-badge pop">${ICON.check(44)}</div>
       <h1 class="summary-title">${correct} of ${this.questions.length} correct</h1>
@@ -178,6 +187,8 @@ document.addEventListener("keydown", (e) => {
   const q = QuizRunner.questions[QuizRunner.i];
   if (e.key === "Escape") return QuizRunner.exit();
   if (!q) return;
+  // Enter/Space on a focused button activate it (Close, an answer); they mean "Check/Continue" otherwise.
+  if ((e.key === "Enter" || e.key === " ") && isNativeControl(e.target) && !e.target.closest(".next-btn, .option.selected")) return;
   if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight") {
     e.preventDefault();
     document.activeElement?.blur();
