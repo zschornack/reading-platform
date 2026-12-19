@@ -38,7 +38,9 @@ docs/WPM.md           how reading speed, sessions and streaks are calculated
    3. `supabase/migrations/0003_security.sql`
    4. `supabase/migrations/0004_qa_fixes.sql` (fixes from the pre-launch QA pass;
       also run it if you already ran 0001–0003)
-   5. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+   5. `supabase/migrations/0005_invite_only.sql` (accounts by invitation only; existing
+      accounts keep access)
+   6. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
       book. You can delete it later from the admin dashboard.
 
    Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)
@@ -56,6 +58,10 @@ Under **Authentication → Providers → Email** you decide whether new students
 must confirm their email. Both work: with confirmation on, students see a
 "check your email" message after signing up.
 
+Keep **Allow new users to sign up** turned on. Sign-up is still invite-only: the
+database refuses any email the teacher hasn't authorized (see *Accounts by
+invitation* below).
+
 ### 3. Connect the front end
 
 Edit `js/config.js` with the values from **Project Settings → API**:
@@ -70,14 +76,21 @@ The anon key is meant to be public. Every table is protected by RLS.
 
 ### 4. Create the administrator
 
-1. Open the site and create an account with the owner's email (the normal sign-up).
-2. In the Supabase **SQL Editor**, run once:
+1. Authorize the owner's email. Accounts are invite-only, so in the Supabase
+   **SQL Editor** run once:
+
+   ```sql
+   insert into public.student_invites (email) values ('owner@example.com');
+   ```
+
+2. Open the site, choose **Create your account** and sign up with that email.
+3. In the **SQL Editor**, make the account an administrator:
 
    ```sql
    update public.profiles set role = 'admin' where email = 'owner@example.com';
    ```
 
-3. Open `admin.html` (or use **Account → Admin dashboard** in the student app).
+4. Open `admin.html` (or use **Account → Admin dashboard** in the student app).
 
 The role can only be changed this way. The API can't change it, even for the
 user's own profile.
@@ -107,6 +120,21 @@ python3 -m http.server 8080      # then open http://localhost:8080
    drafts and quizzes. Nothing is saved in preview.
 6. **Students**: list with speed, words, time, books, streak and quiz average.
    Open a student for the full statistics, reading history and every quiz answer.
+
+### Accounts by invitation
+
+Students can't sign up on their own. The flow is:
+
+1. The student gives the teacher an email address.
+2. In **Students → Authorized emails**, the teacher adds it (several at once: one
+   per line or separated by commas; the name is optional).
+3. The teacher sends the student the sign-up link (**Copy sign-up link** fills in
+   the email). The student picks a name and password and is in.
+
+Any other email is refused by the database (`0005_invite_only.sql`), not only by the
+page. Removing a *waiting* authorization stops that email from signing up. Removing
+an authorization doesn't delete an account that already exists: to remove a student
+completely, delete the user in Supabase **Authentication → Users**.
 
 Deleting a book, page or question keeps the students' history and totals.
 Unpublishing hides the book from the library but keeps everyone's progress.

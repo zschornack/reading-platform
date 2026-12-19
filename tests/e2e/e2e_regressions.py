@@ -7,6 +7,7 @@ def psql(q):
     return subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c", q],
                           check=True, capture_output=True, text=True).stdout.strip()
 
+psql("insert into public.student_invites (email) values ('kim@test.com') on conflict do nothing")
 req = urllib.request.Request("http://localhost:54321/auth/v1/signup", method="POST",
     data=json.dumps({"email": "kim@test.com", "password": "kimpass123", "data": {"full_name": "Kim"}}).encode(),
     headers={"content-type": "application/json"})

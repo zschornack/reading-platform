@@ -105,3 +105,13 @@
   .move-select { order: 5; flex: 1 1 100%; width: 100%; }
   .chapter-head .muted { order: 3; }
 }
+
+/* invite-only accounts */
+.invite-panel { margin-bottom: 30px; display: flex; flex-direction: column; gap: 14px; }
+.invite-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 14px; align-items: end; }
+.invite-form .form-error { grid-column: 1 / -1; }
+.invite-form .btn { height: 50px; }
+.invite-panel > p { margin: 0; }
+.invite-panel code { word-break: break-all; }
+.sub-title { font-size: 22px; font-weight: 800; margin: 0 0 14px; }
+@media (max-width: 760px) { .invite-form { grid-template-columns: 1fr; } }

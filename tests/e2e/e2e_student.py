@@ -50,7 +50,7 @@ with sync_playwright() as p:
         # --- sign up ---
         page.goto(APP + "/index.html")
         expect(page.get_by_role("heading", name="Welcome back")).to_be_visible()
-        page.get_by_role("link", name="Create an account").click()
+        page.get_by_role("link", name="Create your account").click()
         page.get_by_role("button", name="Create account").click()
         expect(page.locator(".form-error")).to_have_text("Enter a valid email address.")
         page.fill("input[name=full_name]", "Ana Souza")
@@ -59,6 +59,11 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Create account").click()
         expect(page.locator(".form-error")).to_contain_text("at least 8")
         page.fill("input[name=password]", "password123")
+        page.get_by_role("button", name="Create account").click()
+        expect(page.locator(".form-error")).to_contain_text("hasn't been authorized")   # invite-only
+        errors[:] = [e for e in errors if "500" not in e]                                  # refused on purpose
+        __import__("subprocess").run(["sudo", "-u", "postgres", "psql", "-q", "-d", "rp_e2e", "-c",
+            "insert into public.student_invites (email) values ('ana@test.com')"], check=True)
         page.get_by_role("button", name="Create account").click()
         expect(page.locator(".student-name")).to_have_text("Ana")
         expect(page.locator(".book-card")).to_have_count(1)

@@ -149,12 +149,14 @@ function renderAuth(view) {
         <button class="btn btn-primary btn-block" type="submit">Sign in</button>
       </form>
       <p class="auth-links"><a href="#/forgot">Forgot your password?</a></p>
-      <p class="auth-links">New here? <a href="#/signup"><b>Create an account</b></a></p>`;
+      <p class="auth-links">Your teacher gave you access? <a href="#/signup"><b>Create your account</b></a></p>`;
   } else if (view === "signup") {
-    html = `<h1>Create your account</h1><p class="muted">Read at your own pace and watch your progress grow.</p>
+    // Accounts are invite-only: the email must have been authorized by the teacher.
+    const invited = new URLSearchParams(location.hash.split("?")[1] || "").get("email") || "";
+    html = `<h1>Create your account</h1><p class="muted">Use the email address you gave your teacher. Only authorized emails can create an account.</p>
       <form id="auth-form" data-form="signup" novalidate>
         ${field("full_name", "Your name", "text", 'autocomplete="name" required maxlength="120"')}
-        ${field("email", "Email", "email", 'autocomplete="email" required')}
+        ${field("email", "Email", "email", `autocomplete="email" required value="${esc(invited)}"`)}
         ${field("password", "Password (at least 8 characters)", "password", 'autocomplete="new-password" required minlength="8"')}
         <p class="form-error" role="alert"></p>
         <button class="btn btn-primary btn-block" type="submit">Create account</button>

@@ -3,7 +3,9 @@ import json, re, subprocess, urllib.request
 from playwright.sync_api import sync_playwright, expect
 exec(open(__import__("pathlib").Path(__file__).resolve().parent / "e2e_student.py").read().split("with sync_playwright()")[0])
 
-# create the owner account and promote it (the documented one-time SQL step)
+# authorize, create and promote the owner account (the documented one-time SQL steps)
+subprocess.run(["sudo", "-u", "postgres", "psql", "-q", "-d", "rp_e2e", "-c",
+                "insert into public.student_invites (email) values ('owner@test.com') on conflict do nothing"], check=True)
 req = urllib.request.Request("http://localhost:54321/auth/v1/signup", method="POST",
     data=json.dumps({"email": "owner@test.com", "password": "ownerpass1", "data": {"full_name": "Owner"}}).encode(),
     headers={"content-type": "application/json"})
@@ -128,9 +130,46 @@ with sync_playwright() as p:
 
         # --- students ---
         page.goto(APP + "/admin.html#/students")
-        expect(page.locator("tbody tr")).to_have_count(1)
+        expect(page.locator("tbody tr.row-link")).to_have_count(1)
+        # authorized emails (invite-only accounts)
+        expect(page.locator(".invite-panel tbody tr")).to_have_count(2)               # ana + owner, both used
+        expect(page.locator(".invite-panel")).to_contain_text("Account created")
+        page.fill("textarea[name=emails]", "Nina@Test.com")
+        page.fill(".invite-form input[name=full_name]", "Nina Costa")
+        page.get_by_role("button", name="Authorize").click()
+        expect(page.locator(".toast")).to_contain_text("1 authorized")
+        expect(page.locator(".invite-panel tbody tr")).to_have_count(3)
+        page.fill("textarea[name=emails]", "leo@test.com, nina@test.com\nnot-an-email")
+        page.get_by_role("button", name="Authorize").click()
+        expect(page.locator(".toast")).to_contain_text("1 authorized · 1 already on the list · not valid: not-an-email")
+        expect(page.locator(".invite-panel tbody tr")).to_have_count(4)
+        expect(page.locator("textarea[name=emails]")).to_have_value("not-an-email")   # kept to be fixed
+        nina = page.locator(".invite-panel tbody tr", has_text="nina@test.com")
+        expect(nina).to_contain_text("Waiting to sign up")
+        expect(nina).to_contain_text("Nina Costa")
+        page.locator(".invite-panel tbody tr", has_text="leo@test.com").get_by_role("button", name="Remove authorization for leo@test.com").click()
+        page.get_by_role("button", name="Remove", exact=True).click()
+        expect(page.locator(".invite-panel tbody tr")).to_have_count(3)
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        nina.get_by_role("button", name="Copy sign-up link").click()
+        expect(page.locator(".toast")).to_contain_text("link copied")
+        link = page.evaluate("navigator.clipboard.readText()")
+        assert link.endswith("#/signup?email=nina%40test.com"), link
+        page.screenshot(path=f"{SHOTS}/28_admin_invites.png", full_page=True)
+        # the student opens the link: email pre-filled, account created, status updates
+        nctx = browser.new_context(viewport={"width": 1280, "height": 860}); setup(nctx)
+        npage = nctx.new_page(); watch(npage, "nina")
+        npage.goto(link)
+        expect(npage.locator("input[name=email]")).to_have_value("nina@test.com")
+        npage.fill("input[name=full_name]", "Nina Costa"); npage.fill("input[name=password]", "ninapass123")
+        npage.get_by_role("button", name="Create account").click()
+        expect(npage.locator(".student-name")).to_have_text("Nina")
+        nctx.close()
+        page.reload()
+        expect(page.locator(".invite-panel tbody tr", has_text="nina@test.com")).to_contain_text("Account created")
+        expect(page.locator("tbody tr.row-link")).to_have_count(2)
         page.fill("input[data-input=student-search]", "zzz")
-        expect(page.locator("tbody")).to_contain_text("No students match")
+        expect(page.locator("tbody").last).to_contain_text("No students match")
         page.fill("input[data-input=student-search]", "ana")
         page.locator("tbody tr.row-link").first.click()
         expect(page.get_by_role("heading", name="Ana Paula Souza")).to_be_visible()

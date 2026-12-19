@@ -3,6 +3,7 @@
 \set ON_ERROR_STOP 1
 \set QUIET 1
 
+insert into public.student_invites (email) values ('cora@example.com');
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-0000000000c1', 'cora@example.com', '{"full_name":"Cora","timezone":"America/Sao_Paulo"}');
 

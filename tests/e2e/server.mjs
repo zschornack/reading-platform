@@ -245,7 +245,12 @@ async function handleAuth(req, res, url) {
     const exists = await pool.query("select 1 from auth.users where email = $1", [body.email]);
     if (exists.rowCount) return send(res, 422, { code: 422, error_code: "user_already_exists", msg: "User already registered" });
     if ((body.password || "").length < 6) return send(res, 422, { code: 422, error_code: "weak_password", msg: "Password should be at least 6 characters." });
-    const r = await pool.query("insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id", [body.email, body.data || {}]);
+    let r;
+    try {
+      r = await pool.query("insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id", [body.email, body.data || {}]);
+    } catch (e) {  // what GoTrue returns when a database trigger refuses the user
+      return send(res, 500, { code: 500, error_code: "unexpected_failure", msg: "Database error saving new user" });
+    }
     passwords.set(body.email, body.password);
     return send(res, 200, await session(r.rows[0].id));
   }

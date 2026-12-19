@@ -13,6 +13,7 @@ function friendly(error) {
     [/Invalid login credentials/i, "Wrong email or password."],
     [/Email not confirmed/i, "Please confirm your email first — check your inbox."],
     [/User already registered/i, "There is already an account with this email."],
+    [/EMAIL_NOT_AUTHORIZED|Database error saving new user/i, "This email hasn't been authorized yet. Ask your teacher to add it, then try again."],
     [/Password should be at least|weak.?password/i, "That password is too weak. Use at least 8 characters."],
     [/rate limit/i, "Too many attempts. Please wait a minute and try again."],
     [/Failed to fetch|NetworkError|Load failed/i, "No connection. Check your internet and try again."],
@@ -177,6 +178,11 @@ export const getStats = (studentId = null) => rpc("get_student_stats", { p_stude
 export const admin = {
   overview: () => rpc("admin_overview"),
   students: () => rpc("admin_list_students"),
+
+  /* Invite-only accounts: emails the teacher authorized (migration 0005). */
+  invites: async () => unwrap(await supabase.from("student_invites").select("*").order("created_at", { ascending: false })),
+  authorizeEmails: (emails, fullName = "") => rpc("admin_authorize_emails", { p_emails: emails, p_full_name: fullName }),
+  removeInvite: async (email) => unwrap(await supabase.from("student_invites").delete().eq("email", email)),
 
   async books() {
     const [books, quizzes] = await Promise.all([

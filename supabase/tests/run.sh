@@ -11,6 +11,8 @@ $PSQL -q -v ON_ERROR_STOP=1 -d rp_test \
   -f supabase/migrations/0002_functions.sql \
   -f supabase/migrations/0003_security.sql \
   -f supabase/migrations/0004_qa_fixes.sql \
+  -f supabase/migrations/0005_invite_only.sql \
   -f supabase/seed.sql \
   -f supabase/tests/10_tests.sql \
-  -f supabase/tests/20_regressions.sql
+  -f supabase/tests/20_regressions.sql \
+  -f supabase/tests/30_invite_only.sql

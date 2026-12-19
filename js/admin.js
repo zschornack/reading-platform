@@ -48,7 +48,10 @@ async function route() {
     else if (section === "books" && !id) data = await api.admin.books();
     else if (section === "books" && id === "new") data = null;
     else if (section === "books") data = await api.admin.book(id);
-    else if (section === "students" && !id) data = await api.admin.students();
+    else if (section === "students" && !id) {
+      const [students, invites] = await Promise.all([api.admin.students(), api.admin.invites()]);
+      data = { students, invites };
+    }
     else if (section === "students") data = await api.getStats(id);
     else { location.hash = "#/dashboard"; return; }
     if (token !== state.token) return;
@@ -452,8 +455,9 @@ function syncOptionButtons() {
    Students
    ========================================================================== */
 function studentsPage() {
+  const { students, invites } = state.data;
   const q = state.studentSearch.trim().toLowerCase();
-  const list = state.data.filter((s) => !q || `${s.full_name} ${s.email}`.toLowerCase().includes(q));
+  const list = students.filter((s) => !q || `${s.full_name} ${s.email}`.toLowerCase().includes(q));
   const rows = list.map((s) => `
     <tr class="row-link" data-href="#/students/${s.id}">
       <td><a class="row-title" href="#/students/${s.id}">${esc(s.full_name || s.email || "—")}</a><small class="muted block">${esc(s.email || "")}</small></td>
@@ -466,14 +470,52 @@ function studentsPage() {
       <td class="muted nowrap">${timeAgo(s.last_read_at)}</td>
       <td class="muted nowrap">${formatDate(s.created_at)}</td>
     </tr>`).join("");
+  const pending = invites.filter((i) => !i.used_at).length;
   return `
-  <div class="section-head page-title"><h1>Students</h1><span class="muted">${state.data.length} registered</span></div>
-  ${state.data.length ? `
+  <div class="section-head page-title"><h1>Students</h1><span class="muted">${students.length} registered · ${pending} waiting to sign up</span></div>
+  ${invitePanel(invites)}
+  <h2 class="sub-title">Registered students</h2>
+  ${students.length ? `
   <input class="search" type="search" placeholder="Search by name or email…" value="${esc(state.studentSearch)}" data-input="student-search" aria-label="Search students">
   <section class="panel"><div class="table-wrap"><table class="table">
     <thead><tr><th>Student</th><th class="num">Avg WPM</th><th class="num">Words</th><th class="num">Time</th><th class="num">Books</th><th class="num">Streak</th><th class="num">Quiz</th><th>Last read</th><th>Joined</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="9" class="muted center">No students match "${esc(state.studentSearch)}".</td></tr>`}</tbody></table></div></section>`
-  : emptyView("No students yet", "Students appear here after they create an account in the student app.")}`;
+  : emptyView("No students yet", "A student appears here after creating an account with an email you authorized.")}`;
+}
+
+/* Sign-up link with the email filled in, to send to the student. */
+const signupLink = (email) =>
+  `${location.origin}${location.pathname.replace(/admin\.html$/, "")}#/signup?email=${encodeURIComponent(email)}`;
+
+function invitePanel(invites) {
+  const rows = invites.map((i) => `
+    <tr>
+      <td><b>${esc(i.email)}</b>${i.full_name ? `<small class="muted block">${esc(i.full_name)}</small>` : ""}</td>
+      <td>${i.used_at
+        ? `<span class="pill pill-ok">${ICON.check(13)} Account created</span>`
+        : `<span class="pill pill-draft">Waiting to sign up</span>`}</td>
+      <td class="muted nowrap">${formatDate(i.created_at)}</td>
+      <td class="row-actions">${i.used_at
+        ? (i.user_id ? `<a class="link-btn" href="#/students/${i.user_id}">View stats</a>` : "")
+        : `<button class="btn btn-ghost btn-sm" data-a="invite-copy" data-email="${esc(i.email)}">${ICON.copy(14)} Copy sign-up link</button>
+           <button class="icon-btn danger" data-a="invite-remove" data-email="${esc(i.email)}" aria-label="Remove authorization for ${esc(i.email)}">${ICON.trash(16)}</button>`}</td>
+    </tr>`).join("");
+  return `
+  <section class="panel invite-panel">
+    <div class="panel-head"><h3>Authorized emails</h3><span class="muted small">Only these emails can create an account.</span></div>
+    <form class="invite-form" data-form="invite" novalidate>
+      <label class="field"><span>Student email(s) <small class="muted">— one per line, or separated by commas</small></span>
+        <textarea name="emails" rows="3" placeholder="aluno@exemplo.com" required></textarea></label>
+      <label class="field"><span>Student name <small class="muted">— optional, when adding one email</small></span>
+        <input name="full_name" maxlength="120"></label>
+      <button class="btn btn-primary" type="submit">${ICON.plus(16)} Authorize</button>
+      <p class="form-error" role="alert"></p>
+    </form>
+    <p class="muted small">Then send the student the sign-up link: <code>${esc(signupLink("").replace(/\?email=$/, ""))}</code>. They choose their own password.</p>
+    ${invites.length ? `<div class="table-wrap"><table class="table">
+      <thead><tr><th>Email</th><th>Status</th><th>Authorized</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>` : ""}
+  </section>`;
 }
 
 function studentPage() {
@@ -634,6 +676,21 @@ document.addEventListener("click", async (e) => {
       break;
 
     /* --- students --- */
+    case "invite-copy": {
+      const link = signupLink(el.dataset.email);
+      try { await navigator.clipboard.writeText(link); toast("Sign-up link copied — send it to the student"); }
+      catch { prompt("Copy this link and send it to the student:", link); }
+      break;
+    }
+    case "invite-remove": {
+      const email = el.dataset.email;
+      if (!(await confirmDialog("Remove authorization?", `<b>${esc(email)}</b> will no longer be able to create an account.`, "Remove"))) return;
+      if (await act(null, () => api.admin.removeInvite(email), "Authorization removed")) {
+        state.data.invites = state.data.invites.filter((i) => i.email !== email);
+        render(studentsPage());
+      }
+      break;
+    }
     case "review-attempt": {
       openModal("Quiz review", loadingView());
       try {
@@ -661,6 +718,22 @@ document.addEventListener("submit", async (e) => {
     if (kind === "login") {
       const f = Object.fromEntries(new FormData(form));
       await api.auth.signIn({ email: (f.email || "").trim(), password: f.password || "" });
+      return;
+    }
+    if (kind === "invite") {
+      const emails = form.emails.value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+      if (!emails.length) throw new Error("Type at least one email.");
+      const r = await api.admin.authorizeEmails(emails, form.full_name.value.trim());
+      const parts = [];
+      if (r.added.length) parts.push(`${r.added.length} authorized`);
+      if (r.already.length) parts.push(`${r.already.length} already on the list`);
+      if (r.invalid.length) parts.push(`not valid: ${r.invalid.join(", ")}`);
+      state.data.invites = await api.admin.invites();
+      render(studentsPage());
+      if (r.invalid.length) {  // keep the invalid ones in the box so they can be fixed
+        $("textarea[name=emails]").value = r.invalid.join("\n");
+      }
+      toast(parts.join(" · ") || "Nothing to add", r.invalid.length ? "error" : "info");
       return;
     }
     if (kind === "book") {

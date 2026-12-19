@@ -5,6 +5,8 @@
 \set QUIET 1
 
 -- ---------- fixtures (as superuser) ----------
+-- accounts can only be created for emails the teacher authorized (0005)
+insert into public.student_invites (email) values ('ana@example.com'), ('bia@example.com'), ('owner@example.com');
 insert into auth.users (id, email, raw_user_meta_data) values
   ('00000000-0000-0000-0000-00000000000a', 'ana@example.com',  '{"full_name":"Ana","timezone":"America/Sao_Paulo"}'),
   ('00000000-0000-0000-0000-00000000000b', 'bia@example.com',  '{"full_name":"Bia","timezone":"Not/AZone"}'),
