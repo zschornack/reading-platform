@@ -229,3 +229,10 @@ export function pickLang(sw, lang) {
   if (input) input.value = lang;
   return lang;
 }
+
+/* Quiz answer feedback: the right option gets a check, a wrong pick turns grey with an ✕. */
+export function markOption(btn, kind) {
+  btn.classList.add(kind);
+  const key = btn.querySelector(".key");
+  if (key) key.innerHTML = kind === "correct" ? ICON.check(16) : ICON.close(14);
+}

@@ -426,8 +426,12 @@ h3 { overflow-wrap: break-word; }
 .option.selected .key { background: var(--accent); border-color: var(--line); color: var(--on-color); }
 .option.correct { border-color: var(--line); box-shadow: 4px 4px 0 var(--success); background: color-mix(in srgb, var(--success) 14%, var(--surface)); }
 .option.correct .key { background: var(--success); border-color: var(--line); color: var(--on-color); }
-.option.wrong { border-color: var(--line); box-shadow: 4px 4px 0 var(--danger); background: color-mix(in srgb, var(--danger) 13%, var(--surface)); animation: shake .35s; }
-.option.wrong .key { background: var(--danger); border-color: var(--line); color: var(--on-color); }
+/* A wrong pick fades to grey: the attention goes to the right answer. */
+.option.wrong {
+  border-color: var(--surface-3); box-shadow: none; background: transparent;
+  color: var(--muted); opacity: .6; animation: shake .35s;
+}
+.option.wrong .key { background: var(--surface-2); border-color: var(--surface-3); color: var(--muted); }
 .option:disabled { cursor: default; }
 
 .summary-title { text-wrap: balance; max-width: 100%; font-size: clamp(30px, 4.4vw, 44px); font-weight: 800; letter-spacing: -.8px; margin-bottom: 8px; }

@@ -4,7 +4,7 @@
    option is revealed only after each answer.
    ========================================================================== */
 import * as api from "./lib/api.js";
-import { $, $$, esc, ICON, cover, toast, loadingView, errorView, isNativeControl, setLangScheme } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, loadingView, errorView, isNativeControl, setLangScheme, markOption } from "./lib/util.js";
 import { attemptReview } from "./lib/stats-view.js";
 
 export const QuizRunner = {
@@ -94,8 +94,8 @@ export const QuizRunner = {
       b.classList.remove("selected");
       const id = q.options[k].id;
       b.setAttribute("aria-checked", String(id === a.selected_option_id));
-      if (id === a.correct_option_id) b.classList.add("correct");
-      else if (id === a.selected_option_id) b.classList.add("wrong");
+      if (id === a.correct_option_id) markOption(b, "correct");
+      else if (id === a.selected_option_id) markOption(b, "wrong");
     });
   },
 

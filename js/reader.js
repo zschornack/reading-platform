@@ -17,7 +17,7 @@
 import * as api from "./lib/api.js";
 import { splitLines, countWords } from "./lib/text.js";
 import { Stopwatch, PageMeasure, wpmOf } from "./lib/wpm.js";
-import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab , setLangScheme } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab, setLangScheme, markOption } from "./lib/util.js";
 
 const NEW_SESSION_AFTER_MS = 30 * 60 * 1000;
 const PENDING_KEY = "rp_pending_reads";
@@ -366,8 +366,8 @@ export const Reader = {
       const id = q.options[i].id;
       btn.classList.toggle("selected", false);
       btn.setAttribute("aria-checked", String(id === a.selected_option_id));
-      if (id === a.correct_option_id) btn.classList.add("correct");
-      else if (id === a.selected_option_id) btn.classList.add("wrong");
+      if (id === a.correct_option_id) markOption(btn, "correct");
+      else if (id === a.selected_option_id) markOption(btn, "wrong");
     });
   },
 
