@@ -110,6 +110,7 @@ with sync_playwright() as p:
         expect(page.locator(".lang-btn .flag")).to_have_attribute("title", "Português")
         assert page.evaluate("document.documentElement.dataset.lang") == "pt"
         expect(page.locator(".book-card")).to_have_count(0)                 # Snow White is in English
+        expect(page.locator(".state-view").get_by_role("button", name="English")).to_be_visible()
         bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
         page.screenshot(path=f"{SHOTS}/01b_library_pt.png")
         page.reload()

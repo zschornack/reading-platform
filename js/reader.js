@@ -491,7 +491,7 @@ export const Reader = {
         <div class="done-badge pop">${ICON.check(40)}</div>
         <h1 class="summary-title">Chapter ${s.ci + 1} complete</h1>
         <p class="muted">${esc(this.chapterTitle(s.ci))}</p>
-        ${t.wpm ? `<p class="summary-stat"><b>${t.wpm}</b> words per minute</p>` : ""}
+        ${t.wpm ? `<p class="summary-stat"><b>${t.wpm}</b> words per minute</p>` : this.tooFast(ch.pages) ? `<p class="summary-stat muted">Too fast to measure your speed</p>` : ""}
       </div>`;
     } else if (s.type === "bookEnd") {
       const t = this.totalsFor(this.pages);
@@ -501,13 +501,21 @@ export const Reader = {
         <div class="done-badge pop">${ICON.check(44)}</div>
         <h1 class="summary-title">You finished ${esc(this.book.title)}</h1>
         <div class="summary-tiles">
-          ${t.wpm ? `<div class="tile"><span class="tile-value">${t.wpm}</span><span class="tile-sub">words per minute</span></div>` : ""}
+          ${t.wpm ? `<div class="tile"><span class="tile-value">${t.wpm}</span><span class="tile-sub">words per minute</span></div>`
+            : this.tooFast(this.pages) ? `<div class="tile"><span class="tile-value">—</span><span class="tile-sub">too fast to measure</span></div>` : ""}
           ${qs.length ? `<div class="tile"><span class="tile-value">${right}/${qs.length}</span><span class="tile-sub">correct answers</span></div>` : ""}
         </div>
         ${!this.preview && !this.reviewOnly ? `<p class="muted small save-state" aria-live="polite"></p>` : ""}
       </div>`;
     }
     this.$stage.innerHTML = html;
+  },
+
+  /* Read in this pass, but no part of it at a measurable pace. */
+  tooFast(pages) {
+    if (this.preview || this.reviewOnly) return false;
+    const reads = pages.map((p) => this.reads.get(p.id));
+    return reads.every(Boolean) && !reads.some((r) => r.is_valid);
   },
 
   totalsFor(pages) {

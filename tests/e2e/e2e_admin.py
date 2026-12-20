@@ -228,13 +228,16 @@ with sync_playwright() as p:
         npage.fill("input[name=password]", "ninapass123")
         npage.get_by_role("button", name="Criar conta").click()
         expect(npage.locator(".student-name")).to_have_text("Nina")
-        # authorized in Portuguese: opens the Portuguese library (bordeaux colours, no books yet)
-        assert npage.evaluate("document.documentElement.dataset.lang") == "pt"
-        expect(npage.locator(".lang-btn .flag")).to_have_attribute("title", "Português")
-        expect(npage.locator(".state-view")).to_contain_text("No books yet")
-        npage.locator(".lang-btn").click()
-        assert npage.evaluate("document.documentElement.dataset.lang") == "en"
+        # authorized in Portuguese, but there are no Portuguese books yet: the library
+        # opens on the English books instead of an empty page
         expect(npage.locator(".book-card")).not_to_have_count(0)
+        expect(npage.locator(".lang-btn .flag")).to_have_attribute("title", "English")
+        npage.locator(".lang-btn").click()                                    # her choice: Portuguese
+        expect(npage.locator("html")).to_have_attribute("data-lang", "pt")
+        expect(npage.locator(".state-view")).to_contain_text("No books yet")
+        npage.locator(".state-view").get_by_role("button", name="English").click()   # shortcut back
+        expect(npage.locator(".book-card")).not_to_have_count(0)
+        assert npage.evaluate("document.documentElement.dataset.lang") == "en"
         nctx.close()
 
         # the teacher opens hers: teacher wording, lands on the admin dashboard as an admin

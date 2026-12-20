@@ -101,6 +101,9 @@ async function loadAndRender() {
       ]);
       if (token !== state.loadToken) return;
       state.library = lib;
+      if (lib && !state.langPicked && !lib.some(inLang) && lib.some((b) => (b.language || "en") === otherLang(state.lang))) {
+        state.lang = otherLang(state.lang);
+      }
       state.stats = stats;
     } catch (err) {
       if (token !== state.loadToken) return;
@@ -359,7 +362,12 @@ function libHead(title, { tag = "h1", withFilter = true } = {}) {
 }
 
 function libraryGrid() {
-  if (!state.library.some(inLang)) return emptyView("No books yet");
+  if (!state.library.some(inLang)) {
+    const other = otherLang(state.lang);
+    const hasOther = state.library.some((b) => (b.language || "en") === other);
+    return emptyView("No books yet", "", hasOther
+      ? `<button class="btn btn-ghost" data-action="toggle-lang">${flag(other, 24, 16)} ${LANGS[other].name}</button>` : "");
+  }
   const list = state.library.filter(matchesFilters);
   // A cover without an image already shows the title in big type: no need to repeat it underneath.
   const cards = list.map((b) => `
@@ -589,6 +597,7 @@ document.addEventListener("click", async (e) => {
       break;
     case "toggle-lang":
       state.lang = otherLang(state.lang);
+      state.langPicked = true;
       try { localStorage.setItem(`rp_lang:${state.profile.id}`, state.lang); } catch { /* private mode */ }
       state.gridSwap = true;
       renderCurrent();
@@ -690,6 +699,7 @@ async function setSession(session) {
   let saved = null;
   try { saved = localStorage.getItem(`rp_lang:${session.user.id}`); } catch { /* private mode */ }
   state.lang = saved === "pt" || saved === "en" ? saved : state.profile.default_language === "pt" ? "pt" : "en";
+  state.langPicked = saved === "pt" || saved === "en";
   flushPendingReads(session.user.id);
 }
 
