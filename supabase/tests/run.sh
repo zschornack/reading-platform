@@ -17,4 +17,7 @@ $PSQL -q -v ON_ERROR_STOP=1 -d rp_test \
   -f supabase/tests/20_regressions.sql \
   -f supabase/tests/30_invite_only.sql \
   -f supabase/migrations/0006_chapters_as_blocks.sql \
-  -f supabase/tests/40_chapters.sql
+  -f supabase/tests/40_chapters.sql \
+  -f supabase/migrations/0007_languages.sql \
+  -f supabase/migrations/0007_languages.sql \
+  -f supabase/tests/50_languages.sql

@@ -95,6 +95,28 @@ with sync_playwright() as p:
         page.screenshot(path=f"{SHOTS}/01_home.png")
         page.get_by_role("link", name="Library").click()
         assert page.locator("button.filter", has_text="All ages").count() == 0, "no age filter"
+        # filter button opens search + status; the flag switches the library language
+        assert page.locator(".filter-pop").count() == 0
+        page.get_by_role("button", name="Filter").click()
+        expect(page.locator(".filter-pop .search")).to_be_focused()
+        page.keyboard.type("zzz")
+        expect(page.locator(".empty-filter")).to_have_text("No books found.")
+        page.fill(".filter-pop .search", "")
+        page.keyboard.press("Escape")
+        expect(page.locator(".filter-pop")).to_have_count(0)
+        assert page.evaluate("document.documentElement.dataset.lang") == "en"
+        expect(page.locator(".lang-btn .flag")).to_have_attribute("title", "English")
+        page.locator(".lang-btn").click()
+        expect(page.locator(".lang-btn .flag")).to_have_attribute("title", "Português")
+        assert page.evaluate("document.documentElement.dataset.lang") == "pt"
+        expect(page.locator(".book-card")).to_have_count(0)                 # Snow White is in English
+        bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
+        page.screenshot(path=f"{SHOTS}/01b_library_pt.png")
+        page.reload()
+        expect(page.locator(".lang-btn .flag")).to_have_attribute("title", "Português")   # remembered
+        page.locator(".lang-btn").click()
+        expect(page.locator(".book-card")).to_have_count(1)
+        assert page.evaluate("getComputedStyle(document.body).backgroundColor") != bg, "colours change with the language"
         page.locator(".book-card").first.click()
         expect(page.locator(".book-modal")).to_be_visible()
         page.screenshot(path=f"{SHOTS}/02_overlay.png")

@@ -14,7 +14,7 @@ import * as api from "./lib/api.js";
 import {
   $, $$, esc, ICON, cover, toast, ageLabel, formatDuration, formatNumber, formatDate, timeAgo,
   loadingView, errorView, emptyView, initTheme, setTheme, currentTheme, notConfiguredView,
-  focusDialog, restoreFocus, trapTab,
+  focusDialog, restoreFocus, trapTab, flag, langSwitch, pickLang, setLangScheme, otherLang, LANGS,
 } from "./lib/util.js";
 import { countWords } from "./lib/text.js";
 import { statsDashboard, attemptReview } from "./lib/stats-view.js";
@@ -52,7 +52,10 @@ async function route() {
       const [students, invites] = await Promise.all([api.admin.students(), api.admin.invites()]);
       data = { students, invites };
     }
-    else if (section === "students") data = await api.getStats(id);
+    else if (section === "students") {
+      const [stats, language] = await Promise.all([api.getStats(id), api.admin.userLanguage(id)]);
+      data = { ...stats, language };
+    }
     else { location.hash = "#/dashboard"; return; }
     if (token !== state.token) return;
     state.data = data;
@@ -78,7 +81,11 @@ async function reloadBook() {
   }
 }
 
+const myLang = () => (state.profile?.default_language === "pt" ? "pt" : "en");
+
 function renderRoute(section, id, tab) {
+  // Colours follow the book being edited, otherwise the teacher's language.
+  setLangScheme(section === "books" && id && id !== "new" ? state.data?.book?.language : myLang());
   if (section === "dashboard") return render(dashboardPage());
   if (section === "books" && !id) return render(booksPage());
   if (section === "books" && id === "new") return render(bookEditorPage(null));
@@ -109,6 +116,7 @@ function render(body) {
       ${nav("books", "Books", ICON.library(18))}
       ${nav("students", "Students", ICON.users(18))}
       <a class="nav-link" href="index.html" title="Student app">${ICON.book(18)}<span>Student app</span></a>
+      <button class="lang-btn lang-btn-sm" data-a="my-lang" aria-label="My language: ${LANGS[myLang()].name}" title="My language: ${LANGS[myLang()].name}">${flag(myLang(), 26, 17)}</button>
       <button class="icon-btn" data-a="theme" aria-label="Toggle dark mode" title="Toggle dark mode">${currentTheme() === "dark" ? ICON.sun(18) : ICON.moon(18)}</button>
       <button class="icon-btn" data-a="sign-out" aria-label="Log out" title="Log out">${ICON.logout(18)}</button>
     </nav>
@@ -169,7 +177,7 @@ function dashboardPage() {
     </section>
     <section class="panel dash-books"><div class="panel-head"><h3>Books</h3><a class="link-btn" href="#/books">Manage books</a></div>
       ${books.length ? `<div class="table-wrap"><table class="table"><tbody>${books.slice(0, 6).map((b) => `
-        <tr class="row-link" data-href="#/books/${b.id}"><td><div class="book-cell">${cover(b, "cover-xs")}<a class="row-title" href="#/books/${b.id}">${esc(b.title)}</a></div></td>
+        <tr class="row-link" data-href="#/books/${b.id}"><td class="lang-cell">${flag(b.language, 24, 16)}</td><td><div class="book-cell">${cover(b, "cover-xs")}<a class="row-title" href="#/books/${b.id}">${esc(b.title)}</a></div></td>
         <td>${statusPill(b.status)}</td><td class="num">${b.page_count} ch.</td></tr>`).join("")}</tbody></table></div>`
         : emptyView("No books yet", "", `<a class="btn btn-primary btn-sm" href="#/books/new">${ICON.plus(16)} Add the first book</a>`)}
     </section>
@@ -185,6 +193,7 @@ function booksPage() {
   const books = state.data;
   const rows = books.map((b) => `
     <tr class="row-link" data-href="#/books/${b.id}">
+      <td class="lang-cell">${flag(b.language, 24, 16)}</td>
       <td><div class="book-cell">${cover(b, "cover-xs")}<span><a class="row-title" href="#/books/${b.id}">${esc(b.title)}</a>${b.author ? `<small class="muted block">${esc(b.author)}</small>` : ""}</span></div></td>
       <td>${statusPill(b.status)}</td>
       <td>${esc(ageLabel(b))}</td>
@@ -197,7 +206,7 @@ function booksPage() {
   <div class="section-head page-title"><h1>Books</h1>
     <a class="btn btn-primary btn-sm" href="#/books/new">${ICON.plus(16)} New book</a></div>
   ${books.length ? `<section class="panel"><div class="table-wrap"><table class="table">
-    <thead><tr><th>Book</th><th>Status</th><th>Age</th><th class="num">Chapters</th><th class="num">Words</th><th>Quiz</th><th>Updated</th></tr></thead>
+    <thead><tr><th class="lang-cell"><span class="visually-hidden">Language</span></th><th>Book</th><th>Status</th><th>Age</th><th class="num">Chapters</th><th class="num">Words</th><th>Quiz</th><th>Updated</th></tr></thead>
     <tbody>${rows}</tbody></table></div></section>`
     : emptyView("No books yet", "", `<a class="btn btn-primary" href="#/books/new">${ICON.plus(18)} New book</a>`)}`;
 }
@@ -207,7 +216,7 @@ function booksPage() {
    ========================================================================== */
 function bookEditorPage(tab) {
   const isNew = tab === null;
-  const d = isNew ? { book: { title: "", author: "", description: "", age_min: null, age_max: null, cover_color: "#BFE3EE", status: "draft" }, chapters: [], pages: [], quiz: null, questions: [] } : state.data;
+  const d = isNew ? { book: { title: "", author: "", description: "", language: myLang(), age_min: null, age_max: null, cover_color: "#BFE3EE", status: "draft" }, chapters: [], pages: [], quiz: null, questions: [] } : state.data;
   const b = d.book;
   const tabLink = (id, label, icon, count) =>
     `<a class="tab ${tab === id ? "on" : ""}" href="#/books/${b.id}${id === "details" ? "" : "/" + id}">${icon} ${label}${count != null ? ` <span class="count">${count}</span>` : ""}</a>`;
@@ -233,6 +242,7 @@ function bookEditorPage(tab) {
       ${tabLink("quiz", "Quiz", ICON.quiz(16), d.questions.length)}
     </nav>`;
   let body;
+  if (isNew) setLangScheme(b.language);
   if (isNew || tab === "details") body = detailsForm(b, isNew);
   else if (tab === "chapters" || tab === "pages") body = chaptersEditor(d);
   else body = quizEditor(d);
@@ -244,6 +254,7 @@ function detailsForm(b, isNew) {
   const num = (v) => (v == null ? "" : v);
   return `
   <form class="details-grid" data-form="book" novalidate>
+    <div class="details-lang">${langSwitch(b.language)}</div>
     <div class="panel form-panel">
       <label class="field"><span>Title</span><input name="title" value="${esc(b.title)}" maxlength="200" required></label>
       <label class="field"><span>Author</span><input name="author" value="${esc(b.author)}" maxlength="200"></label>
@@ -283,6 +294,7 @@ function readBookForm(form) {
     age_min: toAge(f.age_min),
     age_max: toAge(f.age_max),
     cover_color: f.cover_color,
+    language: f.language === "pt" ? "pt" : "en",
   };
   if (!out.title) throw new Error("Title is required.");
   for (const k of ["age_min", "age_max"]) if (out[k] != null && (!Number.isInteger(out[k]) || out[k] < 0 || out[k] > 99)) throw new Error("Age must be a whole number from 0 to 99.");
@@ -310,8 +322,6 @@ function chaptersEditor(d) {
       </button>
       <span class="muted small nowrap">${formatNumber(chapterWords(d, c.id))} words</span>
       <div class="row-actions">
-        <button class="icon-btn" data-a="chapter-up" data-id="${c.id}" ${ci === 0 ? "disabled" : ""} aria-label="Move chapter up">${ICON.up(16)}</button>
-        <button class="icon-btn" data-a="chapter-down" data-id="${c.id}" ${ci === d.chapters.length - 1 ? "disabled" : ""} aria-label="Move chapter down">${ICON.down(16)}</button>
         <button class="icon-btn" data-a="chapter-edit" data-id="${c.id}" aria-label="Edit chapter">${ICON.edit(16)}</button>
         <button class="icon-btn danger" data-a="chapter-delete" data-id="${c.id}" aria-label="Delete chapter">${ICON.trash(16)}</button>
       </div>
@@ -480,7 +490,7 @@ const signupLink = (email) =>
 function invitePanel(invites) {
   const rows = invites.map((i) => `
     <tr>
-      <td><b>${esc(i.email)}</b>${i.full_name ? `<small class="muted block">${esc(i.full_name)}</small>` : ""}</td>
+      <td><div class="book-cell">${flag(i.language, 22, 15)}<span><b>${esc(i.email)}</b>${i.full_name ? `<small class="muted block">${esc(i.full_name)}</small>` : ""}</span></div></td>
       <td>${i.used_at
         ? `<span class="pill pill-ok">${ICON.check(13)} Account created</span>`
         : `<span class="pill pill-draft">Waiting to sign up</span>`}</td>
@@ -494,6 +504,7 @@ function invitePanel(invites) {
   <section class="panel invite-panel">
     <div class="panel-head"><h3>Authorized emails</h3></div>
     <form class="invite-form" data-form="invite" novalidate>
+      ${langSwitch(state.inviteLang || myLang())}
       <label class="field"><span>Emails</span>
         <textarea name="emails" rows="3" placeholder="student@email.com" required></textarea></label>
       <label class="field"><span>Name <small class="muted">(optional)</small></span>
@@ -516,6 +527,7 @@ function studentPage() {
     <div class="editor-title"><span class="avatar avatar-lg">${esc((p.full_name || "?").charAt(0).toUpperCase())}</span>
       <div><h1>${esc(p.full_name || p.email)}</h1><div class="editor-meta muted">${esc(p.email || "")} · joined ${formatDate(p.created_at)} · ${esc(p.timezone)}</div></div></div>
   </div>
+  <div class="student-lang" data-student-lang="${p.id}">${langSwitch(s.language, "student_language")}</div>
   ${statsDashboard(s, { reviewAction: "review-attempt" })}`;
 }
 
@@ -561,12 +573,30 @@ async function act(btn, fn, success) {
 
 const swap = (arr, i, j) => { const a = arr.slice(); [a[i], a[j]] = [a[j], a[i]]; return a; };
 
+/* English | Português switches: book form, authorize form, student page. */
+async function onLangPick(btn) {
+  const sw = btn.closest(".lang-switch");
+  const lang = btn.dataset.langPick;
+  if (sw.dataset.value === lang) return;
+  const prev = sw.dataset.value;
+  pickLang(sw, lang);
+  if (sw.closest("form[data-form=book]")) { setLangScheme(lang); state.dirty = true; return; }
+  if (sw.closest("form[data-form=invite]")) { state.inviteLang = lang; return; }
+  const holder = sw.closest("[data-student-lang]");
+  if (holder) {
+    try { await api.admin.setLanguage(holder.dataset.studentLang, lang); toast("Saved"); }
+    catch (err) { pickLang(sw, prev); toast(err.message, "error"); }
+  }
+}
+
 /* ==========================================================================
    Events
    ========================================================================== */
 document.addEventListener("click", async (e) => {
   const row = e.target.closest("tr.row-link");
   if (row && !e.target.closest("a,button,input,select")) { location.hash = row.dataset.href; return; }
+  const pick = e.target.closest("[data-lang-pick]");
+  if (pick) return onLangPick(pick);
   // data-a: admin controls; data-action: shared views (stats tables, error "Try again")
   const el = e.target.closest("[data-a],[data-action]");
   if (!el || el.disabled) return;
@@ -580,6 +610,14 @@ document.addEventListener("click", async (e) => {
       setTheme(currentTheme() === "dark" ? "light" : "dark");
       el.innerHTML = currentTheme() === "dark" ? ICON.sun(18) : ICON.moon(18);
       break;
+    case "my-lang": {
+      const lang = otherLang(myLang());
+      if (!(await act(el, async () => { state.profile = await api.updateMyProfile(state.profile.id, { default_language: lang }); }))) break;
+      toast(`New books start in ${LANGS[lang].name}`);
+      if (state.dirty) { el.outerHTML = el.outerHTML.replace(/<span class="flag"[\s\S]*<\/span>/, flag(lang, 26, 17)); break; }
+      route();
+      break;
+    }
     case "sign-out": await api.auth.signOut().catch((err) => toast(err.message, "error")); break;
     case "retry": route(); break;
     case "close-modal": case "close-modal-bg":
@@ -608,11 +646,6 @@ document.addEventListener("click", async (e) => {
     /* --- chapters --- */
     case "chapter-add": chapterModal(d, null); break;
     case "chapter-edit": chapterModal(d, d.chapters.find((c) => c.id === id)); break;
-    case "chapter-up": case "chapter-down": {
-      const ids = d.chapters.map((c) => c.id), i = ids.indexOf(id), j = a === "chapter-up" ? i - 1 : i + 1;
-      if (await act(el, () => api.admin.reorderChapters(d.book.id, swap(ids, i, j)))) reloadBook();
-      break;
-    }
     case "chapter-delete": {
       const c = d.chapters.find((x) => x.id === id);
       if (!(await confirmDialog("Delete this chapter?", `<b>${esc(c?.title || "This chapter")}</b> will be deleted.`))) return;
@@ -696,7 +729,9 @@ document.addEventListener("submit", async (e) => {
     if (kind === "invite") {
       const emails = form.emails.value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
       if (!emails.length) throw new Error("Type at least one email.");
-      const r = await api.admin.authorizeEmails(emails, form.full_name.value.trim());
+      const lang = form.language.value === "pt" ? "pt" : "en";
+      state.inviteLang = lang;
+      const r = await api.admin.authorizeEmails(emails, form.full_name.value.trim(), lang);
       const parts = [];
       if (r.added.length) parts.push(`${r.added.length} authorized`);
       if (r.already.length) parts.push(`${r.already.length} already on the list`);

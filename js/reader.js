@@ -17,7 +17,7 @@
 import * as api from "./lib/api.js";
 import { splitLines, countWords } from "./lib/text.js";
 import { Stopwatch, PageMeasure, wpmOf } from "./lib/wpm.js";
-import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab , setLangScheme } from "./lib/util.js";
 
 const NEW_SESSION_AFTER_MS = 30 * 60 * 1000;
 const PENDING_KEY = "rp_pending_reads";
@@ -110,6 +110,7 @@ export const Reader = {
   setup(data) {
     const { book, chapters, pages, questions, progress, reads, attempt, answers } = data;
     this.book = book;
+    setLangScheme(book.language);
     this.progress = progress;
     this.attemptId = attempt?.id || null;
     this.reviewOnly = !this.preview && progress?.status === "completed";

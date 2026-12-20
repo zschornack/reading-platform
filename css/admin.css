@@ -128,3 +128,16 @@
 .side-col > .btn-danger { align-self: flex-start; }
 .quiz-bar { padding: 0; border: 0; background: none; }
 textarea[data-input=chapter-text] { min-height: 40vh; font-size: 16px; line-height: 1.6; }
+
+/* ---------- Languages ---------- */
+.details-lang { grid-column: 1 / -1; }
+.details-lang .lang-switch { margin-bottom: 0; }
+.lang-btn-sm { width: 44px; height: 38px; border-radius: 10px; box-shadow: 2px 2px 0 var(--line); }
+.lang-btn-sm .flag { width: 26px; height: 17px; }
+.lang-cell { width: 36px; padding-right: 0 !important; }
+.invite-form .lang-switch { grid-column: 1 / -1; margin-bottom: 4px; }
+.invite-form .lang-switch button { padding: 10px; font-size: 16px; }
+.invite-form .lang-switch .flag { width: 32px; height: 21px; }
+.student-lang { max-width: 520px; margin: 0 0 22px; }
+.student-lang .lang-switch button { padding: 10px; font-size: 16px; }
+.student-lang .lang-switch .flag { width: 32px; height: 21px; }

@@ -12,7 +12,7 @@ import * as api from "./lib/api.js";
 import {
   $, esc, ICON, cover, progressRing, toast, ageLabel, formatDuration, formatNumber,
   loadingView, errorView, emptyView, initTheme, setTheme, currentTheme, notConfiguredView,
-  focusDialog, restoreFocus, trapTab,
+  focusDialog, restoreFocus, trapTab, flag, setLangScheme, otherLang, LANGS,
 } from "./lib/util.js";
 import { statsDashboard, attemptReview } from "./lib/stats-view.js";
 import { Reader, flushPendingReads } from "./reader.js";
@@ -29,6 +29,8 @@ const state = {
   accountMenuOpen: false,
   statusFilter: "all",
   search: "",
+  filterOpen: false,
+  lang: "en",           // library language: "en" | "pt"
   recovering: false,    // arrived from a password-reset email
   view: null,
   loadToken: 0,
@@ -118,6 +120,7 @@ function focusKey(el) {
   return null;
 }
 function renderPage(body) {
+  setLangScheme(state.lang);
   const key = focusKey(document.activeElement);
   const hadOverlay = !!$(".book-modal");
   app().innerHTML = header() + body + bookOverlay() + `<div id="modal-root"></div>`;
@@ -298,23 +301,36 @@ const STATUS_FILTERS = [
   { id: "progress", label: "Reading" },
   { id: "read", label: "Finished" },
 ];
+const inLang = (book) => (book.language || "en") === state.lang;
 function matchesFilters(book) {
+  if (!inLang(book)) return false;
   if (state.statusFilter !== "all" && bookStatus(book) !== state.statusFilter) return false;
   const q = state.search.trim().toLowerCase();
   if (q && !`${book.title} ${book.author}`.toLowerCase().includes(q)) return false;
   return true;
 }
-function filters() {
+const filtering = () => state.statusFilter !== "all" || state.search.trim() !== "";
+
+/* Library heading with the filter button and the language flag. */
+function libHead(title, { tag = "h1", withFilter = true } = {}) {
   const chips = STATUS_FILTERS.map((f) =>
     `<button class="filter ${state.statusFilter === f.id ? "on" : ""}" data-action="status-filter" data-id="${f.id}" aria-pressed="${state.statusFilter === f.id}">${f.label}</button>`).join("");
-  return `<div class="filter-bar">
-    <input class="search" type="search" placeholder="Search" value="${esc(state.search)}" data-input="search" aria-label="Search books">
-    <div class="filters" role="group" aria-label="Filter">${chips}</div>
+  const next = otherLang(state.lang);
+  return `<div class="lib-head">
+    <${tag}>${title}</${tag}>
+    <div class="lib-tools">
+      ${withFilter ? `<button class="tool-btn ${filtering() ? "on" : ""}" data-action="toggle-filter" aria-expanded="${state.filterOpen}">${ICON.filter(18)}<span>Filter</span></button>` : ""}
+      <button class="lang-btn" data-action="toggle-lang" aria-label="${LANGS[state.lang].name} books. Switch to ${LANGS[next].name}" title="Switch to ${LANGS[next].name}">${flag(state.lang)}</button>
+      ${withFilter && state.filterOpen ? `<div class="filter-pop">
+        <input class="search" type="search" placeholder="Search" value="${esc(state.search)}" data-input="search" aria-label="Search books">
+        <div class="filters" role="group" aria-label="Filter">${chips}</div>
+      </div>` : ""}
+    </div>
   </div>`;
 }
 
 function libraryGrid() {
-  if (!state.library.length) return emptyView("No books yet");
+  if (!state.library.some(inLang)) return emptyView("No books yet");
   const list = state.library.filter(matchesFilters);
   const cards = list.map((b) => `
     <button class="book-card" data-action="open-book" data-id="${b.id}" style="--c:${esc(b.cover_color)}">
@@ -332,7 +348,7 @@ function libraryGrid() {
 
 function continueBook() {
   return (state.library || [])
-    .filter((b) => bookStatus(b) === "progress")
+    .filter((b) => inLang(b) && bookStatus(b) === "progress")
     .sort((a, b) => new Date(b.progress.last_read_at || 0) - new Date(a.progress.last_read_at || 0))[0];
 }
 
@@ -351,7 +367,7 @@ function homePage() {
       <span class="continue-go">${ICON.play(20)}</span>
     </button>` : ""}
     <section>
-      <h2 class="section-title">Library</h2>
+      ${libHead("Library", { tag: "h2", withFilter: false })}
       ${libraryGrid()}
     </section>
   </main>`;
@@ -360,8 +376,7 @@ function homePage() {
 function libraryPage() {
   return `
   <main class="page">
-    <div class="section-head page-title"><h1>Library</h1></div>
-    ${filters()}
+    ${libHead("Library")}
     ${libraryGrid()}
   </main>`;
 }
@@ -498,6 +513,7 @@ document.addEventListener("input", (e) => {
     state.search = e.target.value;
     const grid = $(".grid") || $(".state-view.empty");
     if (grid) grid.outerHTML = libraryGrid();
+    $("[data-action=toggle-filter]")?.classList.toggle("on", filtering());
   }
 });
 
@@ -509,6 +525,10 @@ document.addEventListener("click", async (e) => {
 
   if (state.accountMenuOpen && !e.target.closest(".account")) {
     state.accountMenuOpen = false;
+    renderCurrent();
+  }
+  if (state.filterOpen && !e.target.closest(".lib-tools")) {
+    state.filterOpen = false;
     renderCurrent();
   }
   if (!el) return;
@@ -530,6 +550,16 @@ document.addEventListener("click", async (e) => {
       try { await api.auth.signOut(); } catch (err) { toast(err.message, "error"); }
       break;
     case "status-filter": state.statusFilter = el.dataset.id; renderCurrent(); break;
+    case "toggle-filter":
+      state.filterOpen = !state.filterOpen;
+      renderCurrent();
+      if (state.filterOpen) $(".filter-pop .search")?.focus();
+      break;
+    case "toggle-lang":
+      state.lang = otherLang(state.lang);
+      try { localStorage.setItem(`rp_lang:${state.profile.id}`, state.lang); } catch { /* private mode */ }
+      renderCurrent();
+      break;
     case "open-book": state.overlayBookId = el.dataset.id; state.lastOpenedBook = el.dataset.id; renderCurrent(); break;
     case "close-overlay":
     case "close-overlay-bg":
@@ -598,12 +628,15 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key !== "Escape") return;
   if ($("#modal-root")?.innerHTML) return closeModal();
-  if (state.overlayBookId || state.accountMenuOpen) {
+  if (state.overlayBookId || state.accountMenuOpen || state.filterOpen) {
     const fromMenu = state.accountMenuOpen;
+    const fromFilter = state.filterOpen && !state.overlayBookId;
     state.overlayBookId = null;
     state.accountMenuOpen = false;
+    state.filterOpen = false;
     renderCurrent();
     if (fromMenu) $(".account-btn")?.focus();
+    if (fromFilter) $("[data-action=toggle-filter]")?.focus();
   }
 });
 
@@ -621,6 +654,9 @@ async function setSession(session) {
     state.profile = { id: session.user.id, full_name: session.user.user_metadata?.full_name || "", email: session.user.email, role: "student" };
     toast(err.message, "error");
   }
+  let saved = null;
+  try { saved = localStorage.getItem(`rp_lang:${session.user.id}`); } catch { /* private mode */ }
+  state.lang = saved === "pt" || saved === "en" ? saved : state.profile.default_language === "pt" ? "pt" : "en";
   flushPendingReads(session.user.id);
 }
 

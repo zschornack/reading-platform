@@ -32,6 +32,16 @@ with sync_playwright() as p:
         # --- create a book: everything on the first screen, only the title required ---
         page.get_by_role("link", name="New book").first.click()
         expect(page.locator("input[data-input=cover]")).to_have_count(1)          # cover already here
+        # language switch on top: starts in the teacher's language, colours follow it
+        expect(page.locator(".lang-switch")).to_have_attribute("data-value", "en")
+        assert page.evaluate("document.documentElement.dataset.lang") == "en"
+        page.locator("[data-lang-pick=pt]").click()
+        expect(page.locator(".lang-switch")).to_have_attribute("data-value", "pt")
+        expect(page.locator("[data-lang-pick=pt]")).to_have_attribute("aria-checked", "true")
+        assert page.evaluate("document.documentElement.dataset.lang") == "pt"
+        page.screenshot(path=f"{SHOTS}/21b_admin_new_book_pt.png", full_page=True)
+        page.locator("[data-lang-pick=en]").click()
+        assert page.evaluate("document.documentElement.dataset.lang") == "en"
         page.get_by_role("button", name="Create book").click()
         expect(page.locator(".form-error")).to_have_text("Title is required.")
         page.fill("input[name=title]", "The Lighthouse Cat")
@@ -69,10 +79,7 @@ with sync_playwright() as p:
             expect(page.locator(".modal")).to_have_count(0)
         expect(page.locator(".ch-row")).to_have_count(3)
         expect(page.locator(".ch-row").nth(2)).to_contain_text("Chapter 3")
-        page.locator(".ch-row").nth(2).get_by_role("button", name="Move chapter up").click()
-        expect(page.locator(".ch-row").nth(1)).to_contain_text("candle")
-        page.locator(".ch-row").nth(1).get_by_role("button", name="Move chapter down").click()
-        expect(page.locator(".ch-row").nth(2)).to_contain_text("candle")
+        assert page.locator("[aria-label^='Move chapter']").count() == 0, "no chapter reordering"
         page.locator(".ch-row").nth(1).get_by_role("button", name="Edit chapter").click()
         expect(page.locator("textarea[name=content]")).to_have_value("One night, a storm comes. The light goes out!")
         page.fill("textarea[name=content]", "One night, a big storm comes. The light goes out!")
@@ -138,6 +145,7 @@ with sync_playwright() as p:
         expect(page.locator(".invite-panel")).to_contain_text("Account created")
         page.fill("textarea[name=emails]", "Nina@Test.com")
         page.fill(".invite-form input[name=full_name]", "Nina Costa")
+        page.locator(".invite-form [data-lang-pick=pt]").click()
         page.get_by_role("button", name="Authorize").click()
         expect(page.locator(".toast")).to_contain_text("1 authorized")
         expect(page.locator(".invite-panel tbody tr")).to_have_count(3)
@@ -166,6 +174,13 @@ with sync_playwright() as p:
         npage.fill("input[name=full_name]", "Nina Costa"); npage.fill("input[name=password]", "ninapass123")
         npage.get_by_role("button", name="Create account").click()
         expect(npage.locator(".student-name")).to_have_text("Nina")
+        # authorized in Portuguese: opens the Portuguese library (bordeaux colours, no books yet)
+        assert npage.evaluate("document.documentElement.dataset.lang") == "pt"
+        expect(npage.locator(".lang-btn .flag")).to_have_attribute("title", "Português")
+        expect(npage.locator(".state-view")).to_contain_text("No books yet")
+        npage.locator(".lang-btn").click()
+        assert npage.evaluate("document.documentElement.dataset.lang") == "en"
+        expect(npage.locator(".book-card")).not_to_have_count(0)
         nctx.close()
         page.reload()
         expect(page.locator(".invite-panel tbody tr", has_text="nina@test.com")).to_contain_text("Account created")
@@ -179,6 +194,14 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Review", exact=True).first.click()
         expect(page.locator(".review-list li").first).to_be_visible()
         page.keyboard.press("Escape")
+        # the teacher sets the student's language
+        expect(page.locator(".student-lang .lang-switch")).to_have_attribute("data-value", "en")
+        page.locator(".student-lang [data-lang-pick=pt]").click()
+        expect(page.locator(".toast")).to_contain_text("Saved")
+        assert subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c",
+            "select default_language from profiles where email = 'ana@test.com'"], capture_output=True, text=True).stdout.strip() == "pt"
+        page.locator(".student-lang [data-lang-pick=en]").click()
+        expect(page.locator(".toast").last).to_contain_text("Saved")
         page.screenshot(path=f"{SHOTS}/25_admin_student.png", full_page=True)
 
         # --- delete a chapter, then delete a whole book ---
@@ -186,10 +209,23 @@ with sync_playwright() as p:
         page.locator(".ch-row").nth(2).get_by_role("button", name="Delete chapter").click()
         page.get_by_role("button", name="Delete", exact=True).click()
         expect(page.locator(".ch-row")).to_have_count(2)
+        # teacher's own language: new books start in it
+        page.goto(APP + "/admin.html#/dashboard")
+        page.locator("[data-a=my-lang]").click()
+        expect(page.locator(".toast")).to_contain_text("New books start in Português")
+        expect(page.locator("[data-a=my-lang] .flag")).to_have_attribute("title", "Português")
+        expect(page.locator("html")).to_have_attribute("data-lang", "pt")
         page.goto(APP + "/admin.html#/books/new")
+        expect(page.locator(".lang-switch")).to_have_attribute("data-value", "pt")
         page.fill("input[name=title]", "To be deleted")
         page.get_by_role("button", name="Create book").click()
         expect(page.get_by_role("heading", name="To be deleted")).to_be_visible()
+        assert subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c",
+            "select language from books where title = 'To be deleted'"], capture_output=True, text=True).stdout.strip() == "pt"
+        page.goto(APP + "/admin.html#/books")
+        expect(page.locator("tr", has_text="To be deleted").locator(".flag")).to_have_attribute("title", "Português")
+        page.screenshot(path=f"{SHOTS}/26b_admin_books_flags.png", full_page=True)
+        page.locator("a.row-title", has_text="To be deleted").click()
         page.locator(".tab", has_text="Details").click()
         page.get_by_role("button", name="Delete book").click()
         page.get_by_role("button", name="Delete", exact=True).click()

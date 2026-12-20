@@ -67,8 +67,10 @@ export const auth = {
 export async function getMyProfile(userId) {
   return unwrap(await supabase.from("profiles").select("*").eq("id", userId).single());
 }
-export async function updateMyProfile(userId, { full_name, timezone }) {
-  return unwrap(await supabase.from("profiles").update({ full_name, timezone }).eq("id", userId).select().single());
+export async function updateMyProfile(userId, fields) {
+  const allowed = {};
+  for (const k of ["full_name", "timezone", "default_language"]) if (fields[k] !== undefined) allowed[k] = fields[k];
+  return unwrap(await supabase.from("profiles").update(allowed).eq("id", userId).select().single());
 }
 
 /* -------------------------------------------------------------- Covers --- */
@@ -78,7 +80,7 @@ export function coverUrl(path) {
 }
 
 /* ------------------------------------------------------------- Library --- */
-const BOOK_LIST_FIELDS = "id,title,author,description,age_min,age_max,cover_path,cover_color,status,word_count,page_count,published_at,updated_at";
+const BOOK_LIST_FIELDS = "id,title,author,description,language,age_min,age_max,cover_path,cover_color,status,word_count,page_count,published_at,updated_at";
 
 export async function listLibrary() {
   const [books, progress, quizzes] = await Promise.all([
@@ -181,7 +183,11 @@ export const admin = {
 
   /* Invite-only accounts: emails the teacher authorized (migration 0005). */
   invites: async () => unwrap(await supabase.from("student_invites").select("*").order("created_at", { ascending: false })),
-  authorizeEmails: (emails, fullName = "") => rpc("admin_authorize_emails", { p_emails: emails, p_full_name: fullName }),
+  authorizeEmails: (emails, fullName = "", language = "en") =>
+    rpc("admin_authorize_emails", { p_emails: emails, p_full_name: fullName, p_language: language }),
+  userLanguage: async (userId) =>
+    unwrap(await supabase.from("profiles").select("default_language").eq("id", userId).maybeSingle())?.default_language || "en",
+  setLanguage: (userId, language) => rpc("admin_set_language", { p_user_id: userId, p_language: language }),
   removeInvite: async (email) => unwrap(await supabase.from("student_invites").delete().eq("email", email)),
 
   async books() {

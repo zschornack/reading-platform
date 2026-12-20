@@ -4,7 +4,7 @@
    option is revealed only after each answer.
    ========================================================================== */
 import * as api from "./lib/api.js";
-import { $, $$, esc, ICON, cover, toast, loadingView, errorView, isNativeControl } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, loadingView, errorView, isNativeControl, setLangScheme } from "./lib/util.js";
 import { attemptReview } from "./lib/stats-view.js";
 
 export const QuizRunner = {
@@ -36,6 +36,7 @@ export const QuizRunner = {
       }
       if (!this.active) return;
       this.book = book;
+      setLangScheme(book.language);
       this.questions = questions;
       this.answers = new Map(answered.map((a) => [a.question_id, a]));
       const next = questions.findIndex((q) => !this.answers.has(q.id));

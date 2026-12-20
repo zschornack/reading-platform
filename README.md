@@ -42,7 +42,9 @@ docs/WPM.md           how reading speed, sessions and streaks are calculated
       accounts keep access)
    6. `supabase/migrations/0006_chapters_as_blocks.sql` (each chapter is one block of
       text; chapters that had several pages are merged)
-   7. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+   7. `supabase/migrations/0007_languages.sql` (books in English or Portuguese; each
+      teacher and student has a default language)
+   8. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
       book. You can delete it later from the admin dashboard.
 
    Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)

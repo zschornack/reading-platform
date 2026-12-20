@@ -33,6 +33,7 @@ with sync_playwright() as p:
         expect(page.locator(".book-modal")).to_have_count(0)
         assert page.evaluate("document.activeElement.classList.contains('book-card')"), "focus returns to the card"
         page.get_by_role("link", name="Library").click()
+        page.get_by_role("button", name="Filter").click()
         page.locator(".filter", has_text="Reading").focus(); page.keyboard.press("Enter")
         assert page.evaluate("document.activeElement.textContent.trim()") == "Reading", "filter keeps focus"
         page.locator(".filter", has_text="All").click()

@@ -73,6 +73,7 @@ export const ICON = {
   focus: (s) => svg('<path d="M3 7V3h4M17 3h4v4M21 17v4h-4M7 21H3v-4"/><path d="M8 12h8"/>', s),
   page: (s) => svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>', s),
   copy: (s) => svg('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>', s),
+  filter: (s) => svg('<path d="M4 6h16M7 12h10M10 18h4"/>', s),
   refresh: (s) => svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>', s),
 };
 
@@ -162,6 +163,7 @@ export function initTheme() {
   let theme = "dark";
   try { theme = localStorage.getItem("rp_theme") || "dark"; } catch {}
   document.documentElement.dataset.theme = theme;
+  if (!document.documentElement.dataset.lang) document.documentElement.dataset.lang = "en";
   return theme;
 }
 export function setTheme(theme) {
@@ -176,4 +178,47 @@ export function notConfiguredView() {
     <h1>Almost there</h1>
     <p class="muted">Add your Supabase project URL and anon key to <code>js/config.js</code>, then reload. Setup steps are in <code>README.md</code>.</p>
   </div></main>`;
+}
+
+/* ---------- Languages ---------- */
+export const LANGS = { en: { name: "English" }, pt: { name: "Português" } };
+export const otherLang = (l) => (l === "pt" ? "en" : "pt");
+export function setLangScheme(lang) {
+  document.documentElement.dataset.lang = lang === "pt" ? "pt" : "en";
+}
+export const currentLangScheme = () => document.documentElement.dataset.lang || "en";
+
+let flagSeq = 0;
+/* Small flag drawings: United Kingdom for English, Brazil for Portuguese. */
+export function flag(lang, w = 30, h = 20) {
+  const id = `fl${++flagSeq}`;
+  const svg = lang === "pt"
+    ? `<svg viewBox="0 0 30 20" preserveAspectRatio="none" aria-hidden="true"><rect width="30" height="20" fill="#009c3b"/>
+        <path d="M15 2.4 27.4 10 15 17.6 2.6 10z" fill="#ffdf00"/><circle cx="15" cy="10" r="4.6" fill="#002776"/>
+        <path d="M10.6 9.1c3-.9 6.3-.6 8.9.9" stroke="#fff" stroke-width=".9" fill="none"/></svg>`
+    : `<svg viewBox="0 0 60 30" preserveAspectRatio="none" aria-hidden="true">
+        <clipPath id="${id}t"><path d="M30 15h30v15zv15H0zH0V0zV0h30z"/></clipPath>
+        <rect width="60" height="30" fill="#012169"/>
+        <path d="M0 0l60 30M60 0L0 30" stroke="#fff" stroke-width="6"/>
+        <path d="M0 0l60 30M60 0L0 30" clip-path="url(#${id}t)" stroke="#C8102E" stroke-width="4"/>
+        <path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/>
+        <path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></svg>`;
+  return `<span class="flag" style="width:${w}px;height:${h}px" title="${LANGS[lang === "pt" ? "pt" : "en"].name}">${svg}</span>`;
+}
+
+/* Full-width English | Português switch used in forms. */
+export function langSwitch(value, name = "language") {
+  const v = value === "pt" ? "pt" : "en";
+  const side = (l) => `<button type="button" role="radio" aria-checked="${v === l}" data-lang-pick="${l}">${flag(l, 42, 28)}<span>${LANGS[l].name}</span></button>`;
+  return `<div class="lang-switch" role="radiogroup" aria-label="Language" data-value="${v}">
+    <span class="lang-thumb" aria-hidden="true"></span>${side("en")}${side("pt")}
+    <input type="hidden" name="${name}" value="${v}"></div>`;
+}
+/* Moves a lang-switch to `lang`; returns the new value. */
+export function pickLang(sw, lang) {
+  sw.dataset.value = lang;
+  sw.querySelectorAll("[data-lang-pick]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.langPick === lang)));
+  const input = sw.querySelector("input[type=hidden]");
+  if (input) input.value = lang;
+  return lang;
 }

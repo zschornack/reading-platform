@@ -41,6 +41,73 @@
   --focus: #131313;
 }
 
+/* ---------- Colour schemes by language ----------
+   English = dark blue, Portuguese = dark bordeaux. <html data-lang> follows the
+   language being browsed (library toggle, the book being read or edited). */
+[data-theme="dark"][data-lang="en"] {
+  --bg: #0b1424; --surface: #13213a; --surface-2: #1a2c4b; --surface-3: #27406a;
+  --border: #1d3152; --muted: #9db0cf;
+}
+[data-theme="dark"][data-lang="pt"] {
+  --bg: #1c0a10; --surface: #2b1119; --surface-2: #3b1722; --surface-3: #57222f;
+  --border: #3f1925; --muted: #c7a0aa;
+}
+[data-theme="light"][data-lang="en"] {
+  --bg: #eef4fc; --surface: #ffffff; --surface-2: #dfe9f7; --surface-3: #c7d6ec;
+  --border: #d5e1f2; --muted: #52627c;
+}
+[data-theme="light"][data-lang="pt"] {
+  --bg: #fbf0f2; --surface: #ffffff; --surface-2: #f3dfe4; --surface-3: #e5c3cc;
+  --border: #eed4da; --muted: #7a5560;
+}
+body { transition: background-color .35s ease; }
+
+/* ---------- Flags & language controls ---------- */
+.flag { display: block; border-radius: 4px; overflow: hidden; flex: none; box-shadow: 0 0 0 1.5px rgba(0,0,0,.25); }
+.flag svg { display: block; width: 100%; height: 100%; }
+.lang-btn {
+  width: 52px; height: 44px; display: grid; place-items: center; border-radius: 12px; flex: none;
+  background: var(--surface); border: 2.5px solid var(--line); box-shadow: 3px 3px 0 var(--line);
+  transition: transform .12s, box-shadow .12s;
+}
+.lang-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--line); }
+.lang-btn .flag { width: 30px; height: 20px; }
+.tool-btn {
+  height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border-radius: 12px; font-weight: 700;
+  background: var(--surface); border: 2.5px solid var(--surface-3); color: var(--text);
+}
+.tool-btn[aria-expanded="true"], .tool-btn.on { border-color: var(--line); box-shadow: 3px 3px 0 var(--accent); }
+.lib-head { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; flex-wrap: wrap; }
+.lib-head h1, .lib-head h2 { margin: 0 auto 0 0; }
+.lib-tools { position: relative; display: flex; gap: 10px; }
+.filter-pop {
+  position: absolute; right: 0; top: calc(100% + 10px); z-index: 20; width: min(320px, 86vw);
+  background: var(--surface); border: 2.5px solid var(--line); border-radius: var(--radius);
+  box-shadow: 6px 6px 0 var(--accent); padding: 14px; display: flex; flex-direction: column; gap: 12px;
+}
+.filter-pop .search { max-width: none; }
+.filter-pop .filters { gap: 6px; }
+
+/* Full-width two-sided language switch (book form). */
+.lang-switch {
+  position: relative; display: grid; grid-template-columns: 1fr 1fr; padding: 6px; margin-bottom: 22px;
+  border-radius: 18px; background: var(--surface-2); border: 2.5px solid var(--line);
+}
+.lang-switch button {
+  position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 12px;
+  padding: 14px 10px; border-radius: 13px; font-size: 18px; font-weight: 800; color: var(--muted);
+  transition: color .3s;
+}
+.lang-switch .flag { width: 42px; height: 28px; filter: grayscale(1); opacity: .45; transition: filter .3s, opacity .3s; }
+.lang-switch button[aria-checked="true"] { color: var(--text); }
+.lang-switch button[aria-checked="true"] .flag { filter: none; opacity: 1; }
+.lang-thumb {
+  position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc(50% - 6px); border-radius: 13px;
+  background: var(--surface); border: 2px solid var(--line); box-shadow: 3px 3px 0 var(--accent);
+  transition: transform .35s cubic-bezier(.3,1.3,.5,1);
+}
+.lang-switch[data-value="pt"] .lang-thumb { transform: translateX(100%); }
+
 * { box-sizing: border-box; }
 html, body { margin: 0; }
 body {
