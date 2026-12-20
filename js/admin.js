@@ -60,6 +60,7 @@ async function route() {
     else { location.hash = "#/dashboard"; return; }
     if (token !== state.token) return;
     state.data = data;
+    state.animateNext = true;  // a new screen eases in (reloads after an edit don't)
     renderRoute(section, id, tab);
   } catch (err) {
     if (token !== state.token) return;
@@ -122,8 +123,9 @@ function render(body) {
       <button class="icon-btn" data-a="sign-out" aria-label="Log out" title="Log out">${ICON.logout(18)}</button>
     </nav>
   </header>
-  <main class="page admin">${body}</main>
+  <main class="page admin${state.animateNext ? " enter" : ""}">${body}</main>
   <div id="modal-root"></div>`;
+  state.animateNext = false;
   if (key) $(key)?.focus({ preventScroll: true });
 }
 
@@ -196,17 +198,17 @@ function booksPage() {
     <tr class="row-link" data-href="#/books/${b.id}">
       <td class="lang-cell">${flag(b.language, 24, 16)}</td>
       <td><div class="book-cell">${cover(b, "cover-xs")}<span><a class="row-title" href="#/books/${b.id}">${esc(b.title)}</a>${b.author ? `<small class="muted block">${esc(b.author)}</small>` : ""}</span></div></td>
-      <td>${statusPill(b.status)}</td>
-      <td>${esc(ageLabel(b))}</td>
-      <td class="num">${b.page_count}</td>
-      <td class="num">${formatNumber(b.word_count)}</td>
-      <td>${b.quiz ? `${b.quiz.count} question${b.quiz.count === 1 ? "" : "s"} · ${b.quiz.status === "published" ? "live" : "draft"}` : '<span class="muted">—</span>'}</td>
-      <td class="muted nowrap">${formatDate(b.updated_at)}</td>
+      <td data-label="Status">${statusPill(b.status)}</td>
+      <td data-label="Age">${esc(ageLabel(b))}</td>
+      <td class="num" data-label="Chapters">${b.page_count}</td>
+      <td class="num" data-label="Words">${formatNumber(b.word_count)}</td>
+      <td data-label="Quiz">${b.quiz ? `${b.quiz.count} question${b.quiz.count === 1 ? "" : "s"} · ${b.quiz.status === "published" ? "live" : "draft"}` : '<span class="muted">—</span>'}</td>
+      <td class="muted nowrap" data-label="Updated">${formatDate(b.updated_at)}</td>
     </tr>`).join("");
   return `
   <div class="section-head page-title"><h1>Books</h1>
     <a class="btn btn-primary btn-sm" href="#/books/new">${ICON.plus(16)} New book</a></div>
-  ${books.length ? `<section class="panel"><div class="table-wrap"><table class="table">
+  ${books.length ? `<section class="panel"><div class="table-wrap"><table class="table table-stack">
     <thead><tr><th class="lang-cell"><span class="visually-hidden">Language</span></th><th>Book</th><th>Status</th><th>Age</th><th class="num">Chapters</th><th class="num">Words</th><th>Quiz</th><th>Updated</th></tr></thead>
     <tbody>${rows}</tbody></table></div></section>`
     : emptyView("No books yet", "", `<a class="btn btn-primary" href="#/books/new">${ICON.plus(18)} New book</a>`)}`;
@@ -462,14 +464,14 @@ function studentsPage() {
   const rows = list.map((s) => `
     <tr class="row-link" data-href="#/students/${s.id}">
       <td><a class="row-title" href="#/students/${s.id}">${esc(s.full_name || s.email || "—")}</a><small class="muted block">${esc(s.email || "")}</small></td>
-      <td class="num">${s.avg_wpm ?? "—"}</td>
-      <td class="num">${formatNumber(s.words)}</td>
-      <td class="num">${formatDuration(s.active_ms)}</td>
-      <td class="num">${s.books_completed}</td>
-      <td class="num">${s.current_streak}</td>
-      <td class="num">${s.quiz_avg != null ? s.quiz_avg + "%" : "—"}</td>
-      <td class="muted nowrap">${timeAgo(s.last_read_at)}</td>
-      <td class="muted nowrap">${formatDate(s.created_at)}</td>
+      <td class="num" data-label="Avg WPM">${s.avg_wpm ?? "—"}</td>
+      <td class="num" data-label="Words">${formatNumber(s.words)}</td>
+      <td class="num" data-label="Time">${formatDuration(s.active_ms)}</td>
+      <td class="num" data-label="Books">${s.books_completed}</td>
+      <td class="num" data-label="Streak">${s.current_streak}</td>
+      <td class="num" data-label="Quiz">${s.quiz_avg != null ? s.quiz_avg + "%" : "—"}</td>
+      <td class="muted nowrap" data-label="Last read">${timeAgo(s.last_read_at)}</td>
+      <td class="muted nowrap" data-label="Joined">${formatDate(s.created_at)}</td>
     </tr>`).join("");
   const pending = invites.filter((i) => !i.used_at).length;
   return `
@@ -478,7 +480,7 @@ function studentsPage() {
   <h2 class="sub-title">Registered students</h2>
   ${students.length ? `
   <input class="search" type="search" placeholder="Search by name or email…" value="${esc(state.studentSearch)}" data-input="student-search" aria-label="Search students">
-  <section class="panel"><div class="table-wrap"><table class="table">
+  <section class="panel"><div class="table-wrap"><table class="table table-stack">
     <thead><tr><th>Student</th><th class="num">Avg WPM</th><th class="num">Words</th><th class="num">Time</th><th class="num">Books</th><th class="num">Streak</th><th class="num">Quiz</th><th>Last read</th><th>Joined</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="9" class="muted center">No students match "${esc(state.studentSearch)}".</td></tr>`}</tbody></table></div></section>`
   : emptyView("No students yet")}`;
@@ -502,8 +504,8 @@ function inviteModal(invite) {
   const m = inviteMessage(invite);
   openModal("Send the invitation", `
     <div class="invite-to">${flag(invite.language, 24, 16)}<b>${esc(invite.email)}</b>${invite.role === "admin" ? teacherPill : ""}</div>
-    <label class="field"><span>Message</span>
-      <textarea class="invite-msg" data-input="invite-msg" rows="13">${esc(m.body)}</textarea></label>
+    <label class="field"><span>Message <small class="muted">· you can edit it before sending</small></span>
+      <textarea class="invite-msg" data-input="invite-msg" rows="8" lang="${invite.language === "pt" ? "pt-BR" : "en"}">${esc(m.body)}</textarea></label>
     <div class="invite-actions" data-email="${esc(invite.email)}" data-subject="${esc(m.subject)}" data-link="${esc(signupLink(invite))}">
       <a class="btn btn-whatsapp" data-share="whatsapp" target="_blank" rel="noopener">${ICON.chat(18)} WhatsApp</a>
       <a class="btn btn-ghost" data-share="email">${ICON.mail(18)} Email</a>
@@ -511,6 +513,14 @@ function inviteModal(invite) {
     </div>
     <button type="button" class="link-btn invite-link-only" data-a="invite-link-copy">Copy only the link</button>`, { wide: true });
   updateShareLinks();
+  fitTextarea($(".invite-msg"));
+}
+/* Grows a textarea with its text, so the dialog scrolls as one piece instead of
+   showing a second scrollbar inside the message box. */
+function fitTextarea(ta) {
+  if (!ta || CSS.supports?.("field-sizing", "content")) return;
+  ta.style.height = "auto";
+  ta.style.height = `${ta.scrollHeight + 6}px`;
 }
 function updateShareLinks() {
   const box = $(".invite-actions");
@@ -534,7 +544,7 @@ function invitePanel(invites) {
       <td class="muted nowrap">${formatDate(i.created_at)}</td>
       <td class="row-actions">${i.used_at
         ? (i.user_id ? `<a class="link-btn" href="#/students/${i.user_id}">View stats</a>` : "")
-        : `<button class="btn btn-ghost btn-sm" data-a="invite-send" data-email="${esc(i.email)}">${ICON.send(14)} Send invitation</button>
+        : `<button class="btn btn-ghost btn-sm" data-a="invite-send" data-email="${esc(i.email)}" aria-label="Send invitation to ${esc(i.email)}">${ICON.send(14)} Send</button>
            <button class="icon-btn danger" data-a="invite-remove" data-email="${esc(i.email)}" aria-label="Remove authorization for ${esc(i.email)}">${ICON.trash(16)}</button>`}</td>
     </tr>`).join("");
   return `
@@ -550,8 +560,8 @@ function invitePanel(invites) {
       <button class="btn btn-primary invite-submit" type="submit">${ICON.plus(16)} <span>Invite</span></button>
       <p class="form-error" role="alert"></p>
     </form>
-    ${invites.length ? `<div class="table-wrap"><table class="table">
-      <thead><tr><th>Email</th><th>Status</th><th>Authorized</th><th></th></tr></thead>
+    ${invites.length ? `<div class="table-wrap"><table class="table invite-table">
+      <thead><tr><th>Email</th><th>Status</th><th>Authorized</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : ""}
   </section>`;
 }
@@ -852,7 +862,7 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.input === "chapter-text") updateChapterCounter();
-  if (t.dataset.input === "invite-msg") updateShareLinks();
+  if (t.dataset.input === "invite-msg") { updateShareLinks(); fitTextarea(t); }
   if (t.dataset.input === "student-search") {
     state.studentSearch = t.value;
     const pos = t.selectionStart;

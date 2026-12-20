@@ -94,7 +94,10 @@ export function cover(book, cls = "") {
 if (typeof document !== "undefined") {
   document.addEventListener("error", (e) => {
     const img = e.target;
-    if (img instanceof HTMLImageElement && img.parentElement?.classList.contains("cover")) img.remove();
+    if (!(img instanceof HTMLImageElement) || !img.parentElement?.classList.contains("cover")) return;
+    // the cover now shows the title itself, like the covers without an image
+    img.closest(".book-card")?.querySelector(".book-title")?.classList.add("visually-hidden");
+    img.remove();
   }, true);
 }
 

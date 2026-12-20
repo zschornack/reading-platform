@@ -127,6 +127,35 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Save", exact=True).click()
         expect(page.locator(".toast")).to_contain_text("Saved")
         print("OK admin regressions")
+
+        # --- the layout doesn't move when a page gains or loses its scrollbar ---
+        # (a long Portuguese library vs a short English one; a dialog that locks scrolling)
+        psql("""do $$ declare b uuid; c uuid; begin for i in 1..12 loop
+              insert into books (title, language) values ('Livro ' || i, 'pt') returning id into b;
+              insert into chapters (book_id, title) values (b, 'Um') returning id into c;
+              insert into pages (chapter_id, content) values (c, 'Era uma vez.');
+              update books set status = 'published' where id = b; end loop; end $$""")
+        sb = p.chromium.launch(executable_path=__import__("os").environ.get("CHROME", "/usr/bin/google-chrome"),
+                               args=["--no-sandbox"], ignore_default_args=["--hide-scrollbars"])  # real scrollbars
+        sctx = sb.new_context(viewport={"width": 1366, "height": 1000}); setup(sctx)
+        sp = sctx.new_page(); watch(sp, "scrollbar")
+        sp.goto(APP + "/index.html#/login")
+        sp.fill("input[name=email]", "kim@test.com"); sp.fill("input[name=password]", "kimpass123")
+        sp.get_by_role("button", name="Sign in").click()
+        expect(sp.locator(".student-name")).to_be_visible()
+        sp.goto(APP + "/index.html#/library"); expect(sp.locator(".lib-head")).to_be_visible()
+        geom = "() => ({ scrolls: document.documentElement.scrollHeight > innerHeight, brand: document.querySelector('.topbar .brand').getBoundingClientRect().left, h1: document.querySelector('main h1').getBoundingClientRect().left, nav: document.querySelector('.topbar .nav').getBoundingClientRect().right })"
+        if sp.locator("[data-action=toggle-lang] .flag").get_attribute("title") != "English":
+            sp.locator("[data-action=toggle-lang]").click()
+        en = sp.evaluate(geom)
+        sp.locator("[data-action=toggle-lang]").click(); sp.wait_for_timeout(200)
+        pt = sp.evaluate(geom)
+        assert pt["scrolls"] and not en["scrolls"], ("need one page with and one without a scrollbar", en, pt)
+        assert (en["brand"], en["h1"], en["nav"]) == (pt["brand"], pt["h1"], pt["nav"]), ("layout moved", en, pt)
+        sp.locator(".book-card").first.click(); expect(sp.locator(".book-modal")).to_be_visible()
+        assert sp.evaluate(geom)["nav"] == pt["nav"], "opening a book doesn't move the header"
+        sb.close()
+        print("OK layout stays put with and without a scrollbar")
     except Exception:
         page.screenshot(path=f"{SHOTS}/FAIL_regress.png")
         print("FAIL URL", page.url); print("BODY", page.inner_text("body")[:600]); print("ERRS", errors)

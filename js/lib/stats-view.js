@@ -38,6 +38,10 @@ export function activityChart(s) {
       ${showLabel ? `<text x="${i === days.length - 1 ? x + 16 : x + 8}" y="${H - 6}" text-anchor="${i === days.length - 1 ? "end" : "middle"}" class="axis">${esc(label)}</text>` : ""}
     </g>`;
   }).join("");
+  if (!days.some((d) => d.active_ms > 0)) {
+    return `<section class="panel"><div class="panel-head"><h3>Reading activity</h3><span class="muted small">Last 30 days</span></div>
+      <div class="chart-empty">Read a chapter and your reading days show up here.</div></section>`;
+  }
   return `<section class="panel">
     <div class="panel-head"><h3>Reading activity</h3><span class="muted small">Last 30 days · minutes</span></div>
     <div class="chart-wrap"><svg class="activity" viewBox="0 0 ${W} ${H}" role="img" aria-label="Reading minutes per day for the last 30 days">

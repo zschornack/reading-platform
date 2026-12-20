@@ -124,7 +124,11 @@ function renderPage(body) {
   setLangScheme(state.lang);
   const key = focusKey(document.activeElement);
   const hadOverlay = !!$(".book-modal");
+  // a new page eases in; re-rendering the same page (filters, dialogs) stays still
+  const entering = state.renderedView !== state.view;
+  state.renderedView = state.view;
   app().innerHTML = header() + body + bookOverlay() + `<div id="modal-root"></div>`;
+  if (entering) $("main.page")?.classList.add("enter");
   document.body.classList.toggle("no-scroll", !!state.overlayBookId);
   if (state.overlayBookId && !hadOverlay) focusDialog($(".book-modal"), "[data-action=read-book]");
   else if (!state.overlayBookId && hadOverlay) restoreFocusTo(state.lastOpenedBook);
@@ -320,6 +324,7 @@ const STATUS_FILTERS = [
   { id: "read", label: "Finished" },
 ];
 const inLang = (book) => (book.language || "en") === state.lang;
+const bookLang = (book) => (book.language === "pt" ? "pt-BR" : "en");
 function matchesFilters(book) {
   if (!inLang(book)) return false;
   if (state.statusFilter !== "all" && bookStatus(book) !== state.statusFilter) return false;
@@ -338,7 +343,7 @@ function libHead(title, { tag = "h1", withFilter = true } = {}) {
     <${tag}>${title}</${tag}>
     <div class="lib-tools">
       ${withFilter ? `<button class="tool-btn ${filtering() ? "on" : ""}" data-action="toggle-filter" aria-expanded="${state.filterOpen}">${ICON.filter(18)}<span>Filter</span></button>` : ""}
-      <button class="lang-btn" data-action="toggle-lang" aria-label="${LANGS[state.lang].name} books. Switch to ${LANGS[next].name}" title="Switch to ${LANGS[next].name}">${flag(state.lang)}</button>
+      <button class="lang-btn" data-action="toggle-lang" aria-label="${LANGS[state.lang].name} books. Switch to ${LANGS[next].name}" title="Switch to ${LANGS[next].name}">${flag(state.lang, 28, 19)}<span class="lang-code" aria-hidden="true">${state.lang.toUpperCase()}</span></button>
       ${withFilter && state.filterOpen ? `<div class="filter-pop">
         <input class="search" type="search" placeholder="Search" value="${esc(state.search)}" data-input="search" aria-label="Search books">
         <div class="filters" role="group" aria-label="Filter">${chips}</div>
@@ -350,18 +355,21 @@ function libHead(title, { tag = "h1", withFilter = true } = {}) {
 function libraryGrid() {
   if (!state.library.some(inLang)) return emptyView("No books yet");
   const list = state.library.filter(matchesFilters);
+  // A cover without an image already shows the title in big type: no need to repeat it underneath.
   const cards = list.map((b) => `
-    <button class="book-card" data-action="open-book" data-id="${b.id}" style="--c:${esc(b.cover_color)}">
+    <button class="book-card" data-action="open-book" data-id="${b.id}" style="--c:${esc(b.cover_color)}" lang="${bookLang(b)}">
       ${cover(b)}
       <div class="book-meta">
         <div>
-          <div class="book-title">${esc(b.title)}</div>
-          <span class="book-age">${esc(ageLabel(b))}</span>
+          <div class="book-title${b.cover_path ? "" : " visually-hidden"}">${esc(b.title)}</div>
+          <span class="book-age" lang="en">${esc(ageLabel(b))}</span>
         </div>
         ${statusIcon(b)}
       </div>
     </button>`).join("");
-  return `<div class="grid">${cards || `<div class="empty-filter">No books found.</div>`}</div>`;
+  const swap = state.gridSwap ? " swap" : "";
+  state.gridSwap = false;
+  return `<div class="grid${swap}">${cards || `<div class="empty-filter">No books found.</div>`}</div>`;
 }
 
 function continueBook() {
@@ -407,19 +415,19 @@ function bookOverlay() {
   const pct = Math.round(bookPct(b) * 100);
   return `
   <div class="overlay" data-action="close-overlay-bg">
-    <div class="book-modal" style="--c:${esc(b.cover_color)}" role="dialog" aria-modal="true" aria-labelledby="book-modal-title">
+    <div class="book-modal" style="--c:${esc(b.cover_color)}" role="dialog" aria-modal="true" aria-labelledby="book-modal-title" lang="${bookLang(b)}">
       <button class="icon-btn modal-close" data-action="close-overlay" aria-label="Close">${ICON.close(20)}</button>
       ${cover(b, "cover-lg")}
       <div class="modal-body">
         <h2 id="book-modal-title">${esc(b.title)}</h2>
         ${b.author ? `<p class="muted book-author">${esc(b.author)}</p>` : ""}
         <div class="modal-tags">
-          <span class="tag tag-age">${esc(ageLabel(b))}</span>
-          ${st === "progress" ? `<span class="tag">${pct}% read</span>` : st === "read" ? `<span class="tag">Finished</span>` : ""}
+          <span class="tag tag-age" lang="en">${esc(ageLabel(b))}</span>
+          ${st === "progress" ? `<span class="tag" lang="en">${pct}% read</span>` : st === "read" ? `<span class="tag" lang="en">Finished</span>` : ""}
         </div>
         ${b.description ? `<p class="synopsis">${esc(b.description)}</p>` : ""}
         <div class="modal-actions">
-          <button class="btn btn-primary btn-block" data-action="read-book" data-id="${b.id}">${label}</button>
+          <button class="btn btn-primary btn-block" data-action="read-book" data-id="${b.id}" lang="en">${label}</button>
           ${b.progress?.times_completed > 0 && b.hasQuiz ? `<a class="btn btn-ghost btn-block" href="#/quiz/${b.id}">${ICON.quiz(18)} Quiz</a>` : ""}
         </div>
       </div>
@@ -567,7 +575,7 @@ document.addEventListener("click", async (e) => {
     case "sign-out":
       try { await api.auth.signOut(); } catch (err) { toast(err.message, "error"); }
       break;
-    case "status-filter": state.statusFilter = el.dataset.id; renderCurrent(); break;
+    case "status-filter": state.statusFilter = el.dataset.id; state.gridSwap = true; renderCurrent(); break;
     case "toggle-filter":
       state.filterOpen = !state.filterOpen;
       renderCurrent();
@@ -576,6 +584,7 @@ document.addEventListener("click", async (e) => {
     case "toggle-lang":
       state.lang = otherLang(state.lang);
       try { localStorage.setItem(`rp_lang:${state.profile.id}`, state.lang); } catch { /* private mode */ }
+      state.gridSwap = true;
       renderCurrent();
       break;
     case "open-book": state.overlayBookId = el.dataset.id; state.lastOpenedBook = el.dataset.id; renderCurrent(); break;

@@ -450,6 +450,8 @@ export const Reader = {
     return this.step.ci ?? this.chapters.length - 1;
   },
   chapterTitle(ci) { return this.chapters[ci].title || `Chapter ${ci + 1}`; },
+  /* The book's language, for hyphenation, spelling and screen-reader voice. */
+  lang() { return this.book?.language === "pt" ? "pt-BR" : "en"; },
 
   renderTop() {
     const s = this.step;
@@ -468,11 +470,11 @@ export const Reader = {
     if (s.type === "intro") {
       html = `<div class="center-view intro">
         <p class="intro-num">Chapter ${s.ci + 1}</p>
-        <h1 class="intro-title">${esc(this.chapterTitle(s.ci))}</h1>
+        <h1 class="intro-title" lang="${this.lang()}">${esc(this.chapterTitle(s.ci))}</h1>
       </div>`;
     } else if (s.type === "question") {
       const q = s.q, a = this.answers.get(q.id);
-      this.$stage.innerHTML = `<div class="center-view quiz">
+      this.$stage.innerHTML = `<div class="center-view quiz" lang="${this.lang()}">
         <h2 class="quiz-q" id="quiz-q">${esc(q.prompt)}</h2>
         <div class="options" role="radiogroup" aria-labelledby="quiz-q">
           ${q.options.map((o, i) => `<button class="option" data-r="option" data-i="${i}" role="radio" aria-checked="false"><span class="key">${i + 1}</span><span>${esc(o.text)}</span></button>`).join("")}
@@ -521,7 +523,7 @@ export const Reader = {
   renderTrack(s) {
     const ch = this.chapters[s.ci];
     if (!this.$track || this.$track.dataset.ch !== String(s.ci)) {
-      this.$stage.innerHTML = `<div class="track" data-ch="${s.ci}">
+      this.$stage.innerHTML = `<div class="track" data-ch="${s.ci}" lang="${this.lang()}">
         ${ch.lines.map((l) => `<p class="sentence${l.newPara ? " new-para" : ""}">${esc(l.text)}</p>`).join("")}
       </div>`;
       this.$track = $(".track", this.$stage);
