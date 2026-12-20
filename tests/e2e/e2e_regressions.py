@@ -1,5 +1,5 @@
 # End-to-end regressions from the pre-launch QA pass (run after e2e_admin.py on the same database).
-import json, subprocess, urllib.request
+import re, json, subprocess, urllib.request
 from playwright.sync_api import sync_playwright, expect
 exec(open(__import__("pathlib").Path(__file__).resolve().parent / "e2e_student.py").read().split("with sync_playwright()")[0])
 
@@ -60,8 +60,31 @@ with sync_playwright() as p:
         page.keyboard.press("Enter")
         expect(page.locator(".summary-title")).to_have_text("Chapter 1 complete")
         assert psql("select count(*) from page_reads r join profiles p on p.id = r.student_id where p.email = 'kim@test.com'") == "1"
-        page.keyboard.press("Enter"); page.keyboard.press("Enter")     # chapter 2 intro -> first sentence
-        read_seconds(page, 3); page.keyboard.press("Enter")
+        # the chapter just read shows up right away, even when leaving with the browser's Back
+        page.go_back()
+        expect(page.locator(".book-card", has_text="Snow White")).to_contain_text("Ages")
+        page.get_by_role("link", name="Stats").click()
+        expect(page.locator(".tile").nth(1)).not_to_contain_text(re.compile(r"\b0\b"))
+        page.get_by_role("link", name="Library").click()
+        page.locator(".book-card", has_text="Snow White").click()
+        page.get_by_role("button", name="Continue", exact=True).click()
+        expect(page.locator(".intro-title")).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.locator(".sentence.current")).to_be_visible()
+        # a trackpad flick (one gesture with ~1 s of inertia) moves exactly one sentence
+        page.mouse.move(640, 380)
+        read_seconds(page, 3)
+        for i in range(60):
+            page.mouse.wheel(0, 40 if i < 10 else 8); page.wait_for_timeout(16)
+        page.wait_for_timeout(300)
+        expect(page.locator(".sentence.read")).to_have_count(1)
+        # holding ↓ down (auto-repeat) also moves one sentence
+        read_seconds(page, 3)
+        page.keyboard.down("ArrowDown")
+        for _ in range(10): page.keyboard.down("ArrowDown")
+        page.keyboard.up("ArrowDown")
+        expect(page.locator(".sentence.read")).to_have_count(2)
+        page.keyboard.press("ArrowUp")
         expect(page.locator(".sentence.read")).to_have_count(1)
         page.locator(".back-btn").focus()
         page.keyboard.press("Enter")                                 # focused Back: goes back, not forward

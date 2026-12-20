@@ -55,7 +55,8 @@ export function flushPendingReads(userId) {
           return false;
         }
         Pending.remove(item.key);
-        console.warn("Reading record dropped", err);
+        console.error("Reading record rejected", err);
+        toast(`Couldn't save your reading: ${err.message}`, "error");
       }
     }
   })().finally(() => (flushing = null));
@@ -198,7 +199,7 @@ export const Reader = {
     if (this.preview || this.reviewOnly) return;
     const m = this.measures.get(page.id);
     store.set(this.partialKey(), {
-      pageId: page.id, done: this.unitsDone.get(page.id) || 0,
+      pageId: page.id, done: this.unitsDone.get(page.id) || 0, savedAt: Date.now(),
       activeMs: m?.activeMs || 0, measuredWords: m?.measuredWords || 0, measuredMs: m?.measuredMs || 0,
     });
   },
@@ -207,6 +208,7 @@ export const Reader = {
     const p = store.get(this.partialKey());
     const page = p && this.pages.find((x) => x.id === p.pageId);
     if (!page || this.reads.has(page.id) || !(p.done > 0) || p.done >= page.lines.length) return;
+    if (!(Date.now() - (p.savedAt || 0) < 24 * 3600 * 1000)) { store.del(this.partialKey()); return; }
     const m = new PageMeasure(page.word_count);
     Object.assign(m, { activeMs: p.activeMs, measuredWords: p.measuredWords, measuredMs: p.measuredMs });
     this.measures.set(page.id, m);
@@ -711,24 +713,31 @@ document.addEventListener("keydown", (e) => {
   if (k === "Escape" || k === "p" || k === "P") { e.preventDefault(); Reader.pause(); }
   else if ((k === "Enter" || k === " ") && onControl) return;
   else if (k === "Enter" || k === " " || k === "ArrowRight" || k === "ArrowDown" || k === "PageDown") {
-    e.preventDefault(); document.activeElement?.blur(); Reader.primary();
+    e.preventDefault();
+    if (e.repeat) return;  // a held key moves one sentence, not twenty
+    document.activeElement?.blur(); Reader.primary();
   } else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp") { e.preventDefault(); Reader.back(); }
   else if (/^[1-9]$/.test(k)) Reader.selectOption(Number(k) - 1);
 });
 
-/* Mouse wheel / trackpad: one sentence per gesture. */
-let wheelAcc = 0, wheelLock = 0;
+/* Mouse wheel / trackpad: one sentence per gesture.
+   A trackpad flick keeps sending wheel events (inertia) for a second or more;
+   after a move, events are ignored until the wheel has been quiet for a moment,
+   so one flick never skips sentences. */
+const WHEEL_QUIET_MS = 180;
+let wheelAcc = 0, wheelLast = 0, wheelSpent = false;
 document.addEventListener("wheel", (e) => {
   if (!Reader.active || !Reader.book || Reader.paused || !e.target.closest?.(".reader-stage")) return;
   if (e.target.closest(".center-view.quiz, .center-view.summary")) return;
   e.preventDefault();
-  const now = performance.now();
-  if (now < wheelLock) return;
-  wheelAcc += e.deltaY;
-  if (Math.abs(wheelAcc) >= 40) {
+  const now = Date.now();
+  if (now - wheelLast > WHEEL_QUIET_MS) { wheelSpent = false; wheelAcc = 0; }  // a new gesture
+  wheelLast = now;
+  if (wheelSpent) return;
+  wheelAcc += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;  // lines → pixels
+  if (Math.abs(wheelAcc) >= 30) {
+    wheelSpent = true;
     Reader.scrollMove(Math.sign(wheelAcc));
-    wheelAcc = 0;
-    wheelLock = now + 350;
   }
 }, { passive: false });
 

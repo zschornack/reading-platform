@@ -70,6 +70,10 @@ async function route() {
   if (view === "quiz" && param) return QuizRunner.enter(param, { onExit: exitToLibrary });
 
   if (!["home", "library", "stats", "profile"].includes(view)) { location.hash = "#/home"; return; }
+  // Numbers change while reading: every visit to a page shows fresh data,
+  // however the student got there (Library button, browser Back, a link…).
+  state.library = null;
+  state.stats = null;
   return loadAndRender();
 }
 window.addEventListener("hashchange", route);
@@ -89,6 +93,8 @@ async function loadAndRender() {
   if ((needsLibrary && !state.library) || (needsStats && !state.stats)) {
     renderPage(loadingView());
     try {
+      // chapters finished a moment ago may still be on their way to the server
+      await Promise.race([flushPendingReads(state.profile.id), new Promise((r) => setTimeout(r, 4000))]);
       const [lib, stats] = await Promise.all([
         needsLibrary && !state.library ? api.listLibrary() : state.library,
         needsStats && !state.stats ? api.getStats() : state.stats,

@@ -172,7 +172,18 @@ See **[docs/WPM.md](docs/WPM.md)**. In short: time is measured between presses o
 *Next*, paused whenever the student isn't reading, very fast clicks and long breaks
 are left out, each chapter is stored once per read-through, and average WPM = measured
 words ÷ measured minutes. A day counts for the streak with at least 2 minutes of
-reading, in the student's own time zone.
+reading, in the student's own time zone. A chapter is saved when its last sentence is
+read; the admin **Preview** never saves anything.
+
+### Checking or clearing reading data
+
+Both scripts are run in the Supabase **SQL Editor**:
+
+- `supabase/maintenance/diagnostics.sql` (read-only): what has been recorded for each
+  account (chapters read, minutes, books, streak) and whether each book is published.
+- `supabase/maintenance/reset_reading_data.sql`: erases every account's reading
+  history (chapters read, progress, quiz attempts). Accounts, books and quizzes stay.
+  Meant for the test phase; it cannot be undone.
 
 ## Tests
 
