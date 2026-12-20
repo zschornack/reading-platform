@@ -596,6 +596,8 @@ code { font-size: .92em; background: var(--surface-2); padding: 1px 6px; border-
 .filter-bar { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-bottom: 34px; }
 .section-head .filter-bar { margin-bottom: 0; }
 .search { max-width: 300px; padding: 9px 14px; }
+.field input[readonly] { background: var(--surface-2); color: var(--muted); cursor: default; }
+.field input[readonly]:focus { box-shadow: none; border-color: var(--surface-3); }
 .book-author { margin: 8px 0 0; font-weight: 600; }
 .modal-actions { display: flex; flex-direction: column; gap: 14px; }
 

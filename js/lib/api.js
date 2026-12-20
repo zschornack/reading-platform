@@ -38,13 +38,13 @@ export const auth = {
   onChange(cb) {
     return supabase.auth.onAuthStateChange((event, session) => cb(event, session));
   },
-  async signUp({ fullName, email, password }) {
+  async signUp({ fullName, email, password, toAdmin = false }) {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const data = unwrap(
       await supabase.auth.signUp({
         email,
         password,
-        options: { data: { full_name: fullName, timezone }, emailRedirectTo: location.origin + location.pathname },
+        options: { data: { full_name: fullName, timezone }, emailRedirectTo: location.origin + location.pathname.replace(/[^/]*$/, toAdmin ? "admin.html" : "") },
       })
     );
     return { needsConfirmation: !data.session };
@@ -183,8 +183,8 @@ export const admin = {
 
   /* Invite-only accounts: emails the teacher authorized (migration 0005). */
   invites: async () => unwrap(await supabase.from("student_invites").select("*").order("created_at", { ascending: false })),
-  authorizeEmails: (emails, fullName = "", language = "en") =>
-    rpc("admin_authorize_emails", { p_emails: emails, p_full_name: fullName, p_language: language }),
+  authorizeEmails: (emails, fullName = "", language = "en", role = "student") =>
+    rpc("admin_authorize_emails", { p_emails: emails, p_full_name: fullName, p_language: language, p_role: role }),
   userLanguage: async (userId) =>
     unwrap(await supabase.from("profiles").select("default_language").eq("id", userId).maybeSingle())?.default_language || "en",
   setLanguage: (userId, language) => rpc("admin_set_language", { p_user_id: userId, p_language: language }),

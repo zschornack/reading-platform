@@ -143,15 +143,40 @@ with sync_playwright() as p:
         # authorized emails (invite-only accounts)
         expect(page.locator(".invite-panel tbody tr")).to_have_count(2)               # ana + owner, both used
         expect(page.locator(".invite-panel")).to_contain_text("Account created")
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
         page.fill("textarea[name=emails]", "Nina@Test.com")
         page.fill(".invite-form input[name=full_name]", "Nina Costa")
         page.locator(".invite-form [data-lang-pick=pt]").click()
-        page.get_by_role("button", name="Authorize").click()
-        expect(page.locator(".toast")).to_contain_text("1 authorized")
+        expect(page.locator(".role-toggle")).not_to_have_class(re.compile("on"))     # student by default
+        page.get_by_role("button", name="Invite", exact=True).click()
+        expect(page.locator(".toast")).to_contain_text("1 invited")
+        # the message is ready to send, in the invite's language
+        expect(page.get_by_role("heading", name="Send the invitation")).to_be_visible()
+        msg = page.locator(".invite-msg")
+        expect(msg).to_have_value(re.compile(r"^Olá, Nina!"))
+        expect(msg).to_have_value(re.compile(r"Use o email nina@test\.com"))
+        expect(msg).to_have_value(re.compile(r"#/signup\?email=nina%40test\.com&name=Nina%20Costa&lang=pt"))
+        assert "painel do professor" not in msg.input_value()
+        wa = page.locator("[data-share=whatsapp]").get_attribute("href")
+        assert wa.startswith("https://wa.me/?text=Ol%C3%A1%2C%20Nina!"), wa
+        mail = page.locator("[data-share=email]").get_attribute("href")
+        assert mail.startswith("mailto:nina%40test.com?subject=Seu%20convite%20para%20o%20Reading%20Platform&body="), mail
+        msg.fill(msg.input_value() + "\nAté logo!")
+        assert "At%C3%A9%20logo!" in page.locator("[data-share=whatsapp]").get_attribute("href"), "edits reach the share links"
+        page.screenshot(path=f"{SHOTS}/28b_invite_message.png")
+        page.get_by_role("button", name="Copy message").click()
+        expect(page.locator(".toast").last).to_contain_text("Message copied")
+        assert page.evaluate("navigator.clipboard.readText()").endswith("Até logo!")
+        page.get_by_role("button", name="Copy only the link").click()
+        link = page.evaluate("navigator.clipboard.readText()")
+        assert link.endswith("#/signup?email=nina%40test.com&name=Nina%20Costa&lang=pt"), link
+        page.keyboard.press("Escape")
+        expect(page.locator(".modal")).to_have_count(0)
         expect(page.locator(".invite-panel tbody tr")).to_have_count(3)
         page.fill("textarea[name=emails]", "leo@test.com, nina@test.com\nnot-an-email")
-        page.get_by_role("button", name="Authorize").click()
-        expect(page.locator(".toast")).to_contain_text("1 authorized · 1 already on the list · not valid: not-an-email")
+        page.get_by_role("button", name="Invite", exact=True).click()
+        expect(page.locator(".toast").last).to_contain_text("1 invited · 1 already on the list · not valid: not-an-email")
+        page.keyboard.press("Escape")
         expect(page.locator(".invite-panel tbody tr")).to_have_count(4)
         expect(page.locator("textarea[name=emails]")).to_have_value("not-an-email")   # kept to be fixed
         nina = page.locator(".invite-panel tbody tr", has_text="nina@test.com")
@@ -160,19 +185,48 @@ with sync_playwright() as p:
         page.locator(".invite-panel tbody tr", has_text="leo@test.com").get_by_role("button", name="Remove authorization for leo@test.com").click()
         page.get_by_role("button", name="Remove", exact=True).click()
         expect(page.locator(".invite-panel tbody tr")).to_have_count(3)
-        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-        nina.get_by_role("button", name="Copy sign-up link").click()
-        expect(page.locator(".toast")).to_contain_text("Link copied")
-        link = page.evaluate("navigator.clipboard.readText()")
-        assert link.endswith("#/signup?email=nina%40test.com"), link
+        nina.get_by_role("button", name="Send invitation").click()
+        expect(page.locator(".invite-msg")).to_have_value(re.compile(r"^Olá, Nina!"))
+        page.keyboard.press("Escape")
+
+        # a teacher: the switch turns red and warns before inviting
+        page.fill("textarea[name=emails]", "")
+        page.fill("textarea[name=emails]", "carla@test.com")
+        page.fill(".invite-form input[name=full_name]", "Carla Mendes")
+        page.locator(".invite-form [data-lang-pick=en]").click()
+        page.get_by_role("switch", name="Teacher access").click()
+        expect(page.get_by_role("switch", name="Teacher access")).to_have_attribute("aria-checked", "true")
+        expect(page.locator(".role-toggle")).to_have_class(re.compile("on"))
+        expect(page.locator(".role-toggle")).to_contain_text("Can edit every book")
+        btn = page.get_by_role("button", name="Invite teacher")
+        expect(btn).to_have_class(re.compile("btn-danger"))
+        page.screenshot(path=f"{SHOTS}/28c_invite_teacher.png")
+        btn.click()
+        expect(page.locator(".toast").last).to_contain_text("1 teacher invited")
+        expect(page.locator(".invite-msg")).to_have_value(re.compile(r"^Hi Carla!\n\nYou now have teacher access"))
+        expect(page.locator(".invite-msg")).to_have_value(re.compile(r"admin\.html"))
+        expect(page.locator(".invite-to")).to_contain_text("Teacher")
+        teacher_link = page.locator(".invite-actions").get_attribute("data-link")
+        assert teacher_link.endswith("&name=Carla%20Mendes&as=teacher"), teacher_link
+        page.keyboard.press("Escape")
+        expect(page.locator(".invite-panel tbody tr", has_text="carla@test.com")).to_contain_text("Teacher")
+        expect(page.get_by_role("switch", name="Teacher access")).to_have_attribute("aria-checked", "false")   # back to student
         page.screenshot(path=f"{SHOTS}/28_admin_invites.png", full_page=True)
-        # the student opens the link: email pre-filled, account created, status updates
+
+        # the student opens the link: welcome screen in Portuguese, email fixed, account created
         nctx = browser.new_context(viewport={"width": 1280, "height": 860}); setup(nctx)
         npage = nctx.new_page(); watch(npage, "nina")
         npage.goto(link)
+        expect(npage.get_by_role("heading", name="Olá, Nina!")).to_be_visible()
         expect(npage.locator("input[name=email]")).to_have_value("nina@test.com")
-        npage.fill("input[name=full_name]", "Nina Costa"); npage.fill("input[name=password]", "ninapass123")
-        npage.get_by_role("button", name="Create account").click()
+        expect(npage.locator("input[name=email]")).to_have_attribute("readonly", "")
+        expect(npage.locator("input[name=full_name]")).to_have_value("Nina Costa")
+        expect(npage.locator("input[name=password]")).to_be_focused()
+        npage.get_by_role("button", name="Criar conta").click()
+        expect(npage.locator(".form-error")).to_have_text("A senha precisa ter pelo menos 8 caracteres.")
+        npage.screenshot(path=f"{SHOTS}/29_signup_invite_pt.png")
+        npage.fill("input[name=password]", "ninapass123")
+        npage.get_by_role("button", name="Criar conta").click()
         expect(npage.locator(".student-name")).to_have_text("Nina")
         # authorized in Portuguese: opens the Portuguese library (bordeaux colours, no books yet)
         assert npage.evaluate("document.documentElement.dataset.lang") == "pt"
@@ -182,6 +236,20 @@ with sync_playwright() as p:
         assert npage.evaluate("document.documentElement.dataset.lang") == "en"
         expect(npage.locator(".book-card")).not_to_have_count(0)
         nctx.close()
+
+        # the teacher opens hers: teacher wording, lands on the admin dashboard as an admin
+        tctx = browser.new_context(viewport={"width": 1280, "height": 860}); setup(tctx)
+        tpage = tctx.new_page(); watch(tpage, "carla")
+        tpage.goto(teacher_link)
+        expect(tpage.get_by_role("heading", name="Hi, Carla!")).to_be_visible()
+        expect(tpage.locator(".auth-card")).to_contain_text("Your teacher access is ready")
+        tpage.screenshot(path=f"{SHOTS}/29b_signup_invite_teacher.png")
+        tpage.fill("input[name=password]", "carlapass123")
+        tpage.get_by_role("button", name="Create account").click()
+        expect(tpage.get_by_role("heading", name="Dashboard")).to_be_visible()
+        assert subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c",
+            "select role from profiles where email = 'carla@test.com'"], capture_output=True, text=True).stdout.strip() == "admin"
+        tctx.close()
         page.reload()
         expect(page.locator(".invite-panel tbody tr", has_text="nina@test.com")).to_contain_text("Account created")
         expect(page.locator("tbody tr.row-link")).to_have_count(2)

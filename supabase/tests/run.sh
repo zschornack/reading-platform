@@ -20,4 +20,7 @@ $PSQL -q -v ON_ERROR_STOP=1 -d rp_test \
   -f supabase/tests/40_chapters.sql \
   -f supabase/migrations/0007_languages.sql \
   -f supabase/migrations/0007_languages.sql \
-  -f supabase/tests/50_languages.sql
+  -f supabase/tests/50_languages.sql \
+  -f supabase/migrations/0008_invite_roles.sql \
+  -f supabase/migrations/0008_invite_roles.sql \
+  -f supabase/tests/60_invite_roles.sql

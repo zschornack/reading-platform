@@ -44,7 +44,8 @@ docs/WPM.md           how reading speed, sessions and streaks are calculated
       text; chapters that had several pages are merged)
    7. `supabase/migrations/0007_languages.sql` (books in English or Portuguese; each
       teacher and student has a default language)
-   8. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+   8. `supabase/migrations/0008_invite_roles.sql` (invite teachers as well as students)
+   9. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
       book. You can delete it later from the admin dashboard.
 
    Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)
@@ -96,8 +97,15 @@ The anon key is meant to be public. Every table is protected by RLS.
 
 4. Open `admin.html` (or use **Account → Admin dashboard** in the student app).
 
-The role can only be changed this way. The API can't change it, even for the
-user's own profile.
+Other teachers don't need SQL: in **Students → Invitations**, turn on **Teacher
+access** before inviting them. The account is created as a teacher when they sign up.
+An existing account's role can only be changed with SQL; the API can't change it,
+even for the user's own profile.
+
+Teacher sign-ups return to `admin.html` after confirming their email. Add
+`https://<your-site>/**` to **Authentication → URL Configuration → Redirect URLs** in
+Supabase so that link is allowed (otherwise they land on the student app and can
+open the dashboard from the account menu).
 
 ### 5. Publish
 

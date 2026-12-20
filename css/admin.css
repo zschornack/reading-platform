@@ -108,13 +108,17 @@
 
 /* invite-only accounts */
 .invite-panel { margin-bottom: 30px; display: flex; flex-direction: column; gap: 14px; }
-.invite-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 14px; align-items: end; }
+.invite-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px 18px; align-items: end; }
+.invite-form .invite-submit { justify-self: end; min-width: 170px; }
 .invite-form .form-error { grid-column: 1 / -1; }
 .invite-form .btn { height: 50px; }
 .invite-panel > p { margin: 0; }
 .invite-panel code { word-break: break-all; }
 .sub-title { font-size: 22px; font-weight: 800; margin: 0 0 14px; }
-@media (max-width: 760px) { .invite-form { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  .invite-form { grid-template-columns: 1fr; }
+  .invite-form .invite-submit { justify-self: stretch; }
+}
 
 /* chapters: one block of text each */
 .ch-list { list-style: none; margin: 0 0 22px; padding: 6px 20px; display: flex; flex-direction: column; }
@@ -141,3 +145,32 @@ textarea[data-input=chapter-text] { min-height: 40vh; font-size: 16px; line-heig
 .student-lang { max-width: 520px; margin: 0 0 22px; }
 .student-lang .lang-switch button { padding: 10px; font-size: 16px; }
 .student-lang .lang-switch .flag { width: 32px; height: 21px; }
+
+/* ---------- Invitations: role switch & message ---------- */
+.role-toggle {
+  display: flex; align-items: center; gap: 14px; padding: 10px 14px; border-radius: 14px;
+  border: 2px solid var(--surface-3); transition: border-color .2s, background-color .2s;
+}
+.role-toggle b { display: block; font-size: 15px; }
+.role-toggle small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.role-toggle.on { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+.role-toggle.on small { color: var(--danger-ink); font-weight: 600; }
+.switch {
+  position: relative; flex: none; width: 50px; height: 30px; border-radius: 99px;
+  background: var(--surface-3); border: 2px solid var(--line); transition: background-color .2s;
+}
+.switch .knob {
+  position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--text); transition: transform .25s cubic-bezier(.3,1.4,.5,1);
+}
+.switch[aria-checked="true"] { background: var(--danger); }
+.switch[aria-checked="true"] .knob { transform: translateX(20px); background: #fff; }
+.pill-teacher { background: color-mix(in srgb, var(--danger) 26%, var(--surface)); gap: 4px; vertical-align: 1px; margin-left: 6px; }
+.invite-to { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.invite-to .pill-teacher { margin-left: 0; }
+.invite-msg { min-height: 260px; line-height: 1.55; font-size: 15px; }
+.invite-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.invite-actions .btn { justify-content: center; }
+.btn-whatsapp { background: #25d366; color: #0b2e17; }
+.invite-link-only { display: block; margin: 16px auto 0; }
+@media (max-width: 560px) { .invite-actions { grid-template-columns: 1fr; } }

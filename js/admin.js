@@ -17,6 +17,7 @@ import {
   focusDialog, restoreFocus, trapTab, flag, langSwitch, pickLang, setLangScheme, otherLang, LANGS,
 } from "./lib/util.js";
 import { countWords } from "./lib/text.js";
+import { signupLink, inviteMessage } from "./lib/invite.js";
 import { statsDashboard, attemptReview } from "./lib/stats-view.js";
 
 initTheme();
@@ -483,33 +484,70 @@ function studentsPage() {
   : emptyView("No students yet")}`;
 }
 
-/* Sign-up link with the email filled in, to send to the student. */
-const signupLink = (email) =>
-  `${location.origin}${location.pathname.replace(/admin\.html$/, "")}#/signup?email=${encodeURIComponent(email)}`;
+const teacherPill = `<span class="pill pill-teacher">${ICON.shield(12)} Teacher</span>`;
+
+/* Role switch of the invite form: student by default, teacher turns it red. */
+function roleToggle(role) {
+  const on = role === "admin";
+  return `<div class="role-toggle ${on ? "on" : ""}">
+    <button type="button" class="switch" role="switch" aria-checked="${on}" data-a="invite-role" aria-labelledby="role-label" aria-describedby="role-desc"><span class="knob"></span></button>
+    <div><b id="role-label">Teacher access</b>
+      <small id="role-desc">${on ? `${ICON.alert(13)} Can edit every book and see all students' data.` : "Off: joins as a student."}</small></div>
+    <input type="hidden" name="role" value="${on ? "admin" : "student"}">
+  </div>`;
+}
+
+/* The message to send after authorizing: editable, then copy, WhatsApp or email. */
+function inviteModal(invite) {
+  const m = inviteMessage(invite);
+  openModal("Send the invitation", `
+    <div class="invite-to">${flag(invite.language, 24, 16)}<b>${esc(invite.email)}</b>${invite.role === "admin" ? teacherPill : ""}</div>
+    <label class="field"><span>Message</span>
+      <textarea class="invite-msg" data-input="invite-msg" rows="13">${esc(m.body)}</textarea></label>
+    <div class="invite-actions" data-email="${esc(invite.email)}" data-subject="${esc(m.subject)}" data-link="${esc(signupLink(invite))}">
+      <a class="btn btn-whatsapp" data-share="whatsapp" target="_blank" rel="noopener">${ICON.chat(18)} WhatsApp</a>
+      <a class="btn btn-ghost" data-share="email">${ICON.mail(18)} Email</a>
+      <button type="button" class="btn btn-primary" data-a="invite-msg-copy">${ICON.copy(18)} Copy message</button>
+    </div>
+    <button type="button" class="link-btn invite-link-only" data-a="invite-link-copy">Copy only the link</button>`, { wide: true });
+  updateShareLinks();
+}
+function updateShareLinks() {
+  const box = $(".invite-actions");
+  if (!box) return;
+  const body = $(".invite-msg").value;
+  $("[data-share=whatsapp]", box).href = `https://wa.me/?text=${encodeURIComponent(body)}`;
+  $("[data-share=email]", box).href = `mailto:${encodeURIComponent(box.dataset.email)}?subject=${encodeURIComponent(box.dataset.subject)}&body=${encodeURIComponent(body)}`;
+}
+async function copyText(text, done) {
+  try { await navigator.clipboard.writeText(text); toast(done); }
+  catch { prompt("Copy:", text); }
+}
 
 function invitePanel(invites) {
   const rows = invites.map((i) => `
     <tr>
-      <td><div class="book-cell">${flag(i.language, 22, 15)}<span><b>${esc(i.email)}</b>${i.full_name ? `<small class="muted block">${esc(i.full_name)}</small>` : ""}</span></div></td>
+      <td><div class="book-cell">${flag(i.language, 22, 15)}<span><b>${esc(i.email)}</b>${i.role === "admin" ? ` ${teacherPill}` : ""}${i.full_name ? `<small class="muted block">${esc(i.full_name)}</small>` : ""}</span></div></td>
       <td>${i.used_at
         ? `<span class="pill pill-ok">${ICON.check(13)} Account created</span>`
         : `<span class="pill pill-draft">Waiting to sign up</span>`}</td>
       <td class="muted nowrap">${formatDate(i.created_at)}</td>
       <td class="row-actions">${i.used_at
         ? (i.user_id ? `<a class="link-btn" href="#/students/${i.user_id}">View stats</a>` : "")
-        : `<button class="btn btn-ghost btn-sm" data-a="invite-copy" data-email="${esc(i.email)}">${ICON.copy(14)} Copy sign-up link</button>
+        : `<button class="btn btn-ghost btn-sm" data-a="invite-send" data-email="${esc(i.email)}">${ICON.send(14)} Send invitation</button>
            <button class="icon-btn danger" data-a="invite-remove" data-email="${esc(i.email)}" aria-label="Remove authorization for ${esc(i.email)}">${ICON.trash(16)}</button>`}</td>
     </tr>`).join("");
   return `
   <section class="panel invite-panel">
-    <div class="panel-head"><h3>Authorized emails</h3></div>
+    <div class="panel-head"><h3>Invitations</h3></div>
     <form class="invite-form" data-form="invite" novalidate>
       ${langSwitch(state.inviteLang || myLang())}
       <label class="field"><span>Emails</span>
-        <textarea name="emails" rows="3" placeholder="student@email.com" required></textarea></label>
+        <textarea name="emails" rows="3" placeholder="name@email.com" required></textarea></label>
       <label class="field"><span>Name <small class="muted">(optional)</small></span>
         <input name="full_name" maxlength="120"></label>
-      <button class="btn btn-primary" type="submit">${ICON.plus(16)} Authorize</button>
+      ${roleToggle("student")}
+      <button class="btn btn-primary invite-submit" type="submit">${ICON.plus(16)} <span>Invite</span></button>
       <p class="form-error" role="alert"></p>
     </form>
     ${invites.length ? `<div class="table-wrap"><table class="table">
@@ -682,12 +720,25 @@ document.addEventListener("click", async (e) => {
       break;
 
     /* --- students --- */
-    case "invite-copy": {
-      const link = signupLink(el.dataset.email);
-      try { await navigator.clipboard.writeText(link); toast("Link copied"); }
-      catch { prompt("Sign-up link:", link); }
+    case "invite-role": {
+      const on = el.getAttribute("aria-checked") !== "true";
+      el.closest(".role-toggle").outerHTML = roleToggle(on ? "admin" : "student");
+      const form = $("form[data-form=invite]");
+      form.classList.toggle("is-teacher", on);
+      const submit = $(".invite-submit", form);
+      submit.classList.toggle("btn-danger", on);
+      submit.classList.toggle("btn-primary", !on);
+      $("span", submit).textContent = on ? "Invite teacher" : "Invite";
+      $("[data-a=invite-role]").focus();
       break;
     }
+    case "invite-send": {
+      const inv = d.invites.find((x) => x.email === el.dataset.email);
+      if (inv) inviteModal(inv);
+      break;
+    }
+    case "invite-msg-copy": await copyText($(".invite-msg").value, "Message copied"); break;
+    case "invite-link-copy": await copyText($(".invite-actions").dataset.link, "Link copied"); break;
     case "invite-remove": {
       const email = el.dataset.email;
       if (!(await confirmDialog("Remove this email?", `<b>${esc(email)}</b> won't be able to sign up.`, "Remove"))) return;
@@ -730,10 +781,11 @@ document.addEventListener("submit", async (e) => {
       const emails = form.emails.value.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
       if (!emails.length) throw new Error("Type at least one email.");
       const lang = form.language.value === "pt" ? "pt" : "en";
+      const role = form.role.value === "admin" ? "admin" : "student";
       state.inviteLang = lang;
-      const r = await api.admin.authorizeEmails(emails, form.full_name.value.trim(), lang);
+      const r = await api.admin.authorizeEmails(emails, form.full_name.value.trim(), lang, role);
       const parts = [];
-      if (r.added.length) parts.push(`${r.added.length} authorized`);
+      if (r.added.length) parts.push(`${r.added.length} ${role === "admin" ? `teacher${r.added.length === 1 ? "" : "s"} ` : ""}invited`);
       if (r.already.length) parts.push(`${r.already.length} already on the list`);
       if (r.invalid.length) parts.push(`not valid: ${r.invalid.join(", ")}`);
       state.data.invites = await api.admin.invites();
@@ -742,6 +794,9 @@ document.addEventListener("submit", async (e) => {
         $("textarea[name=emails]").value = r.invalid.join("\n");
       }
       toast(parts.join(" · ") || "Nothing to add", r.invalid.length ? "error" : "info");
+      // one person invited: the message is ready to send right away
+      const fresh = r.added.length === 1 && state.data.invites.find((x) => x.email === r.added[0]);
+      if (fresh && !fresh.used_at) inviteModal(fresh);
       return;
     }
     if (kind === "book") {
@@ -797,6 +852,7 @@ document.addEventListener("submit", async (e) => {
 document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.dataset.input === "chapter-text") updateChapterCounter();
+  if (t.dataset.input === "invite-msg") updateShareLinks();
   if (t.dataset.input === "student-search") {
     state.studentSearch = t.value;
     const pos = t.selectionStart;

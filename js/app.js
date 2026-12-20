@@ -14,6 +14,7 @@ import {
   loadingView, errorView, emptyView, initTheme, setTheme, currentTheme, notConfiguredView,
   focusDialog, restoreFocus, trapTab, flag, setLangScheme, otherLang, LANGS,
 } from "./lib/util.js";
+import { inviteParams, signupTexts } from "./lib/invite.js";
 import { statsDashboard, attemptReview } from "./lib/stats-view.js";
 import { Reader, flushPendingReads } from "./reader.js";
 import { QuizRunner } from "./quiz.js";
@@ -154,11 +155,24 @@ function renderAuth(view) {
       <p class="auth-links">Your teacher gave you access? <a href="#/signup"><b>Create your account</b></a></p>`;
   } else if (view === "signup") {
     // Accounts are invite-only: the email must have been authorized by the teacher.
-    const invited = new URLSearchParams(location.hash.split("?")[1] || "").get("email") || "";
-    html = `<h1>Create your account</h1><p class="muted">Use the email your teacher authorized.</p>
+    // Opened from an invitation link, the screen greets the person in the invite's language.
+    const inv = inviteParams();
+    const t = signupTexts(inv.lang);
+    setLangScheme(inv.lang);
+    html = inv.email
+      ? `<h1>${esc(t.hi(inv.name.split(/\s+/)[0]))}</h1><p class="muted">${inv.teacher ? t.subTeacher : t.sub}</p>
+      <form id="auth-form" data-form="signup" data-lang="${inv.lang}" ${inv.teacher ? 'data-teacher="1"' : ""} novalidate>
+        ${field("full_name", t.name, "text", `autocomplete="name" required maxlength="120" value="${esc(inv.name)}"`)}
+        ${field("email", t.email, "email", `autocomplete="email" required readonly value="${esc(inv.email)}"`)}
+        ${field("password", t.password, "password", `autocomplete="new-password" required minlength="8" placeholder="${t.passwordHint}"`)}
+        <p class="form-error" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">${t.submit}</button>
+      </form>
+      <p class="auth-links">${t.haveAccount} <a href="#/login"><b>${t.signIn}</b></a></p>`
+      : `<h1>Create your account</h1><p class="muted">Use the email your teacher authorized.</p>
       <form id="auth-form" data-form="signup" novalidate>
         ${field("full_name", "Your name", "text", 'autocomplete="name" required maxlength="120"')}
-        ${field("email", "Email", "email", `autocomplete="email" required value="${esc(invited)}"`)}
+        ${field("email", "Email", "email", 'autocomplete="email" required')}
         ${field("password", "Password", "password", 'autocomplete="new-password" required minlength="8" placeholder="At least 8 characters"')}
         <p class="form-error" role="alert"></p>
         <button class="btn btn-primary btn-block" type="submit">Create account</button>
@@ -183,8 +197,9 @@ function renderAuth(view) {
       : `<h1>Link expired</h1><p class="muted">Open the most recent email we sent, or ask for a new link.</p>
          <p class="auth-links"><a href="#/forgot">Send a new link</a></p>`;
   }
+  if (view !== "signup") setLangScheme("en");
   app().innerHTML = `<main class="auth-page">${brand}<div class="auth-card">${html}</div></main>`;
-  $("#auth-form input")?.focus();
+  [...document.querySelectorAll("#auth-form input")].find((i) => !i.readOnly && !i.value)?.focus();
 }
 
 async function submitAuth(form) {
@@ -196,23 +211,26 @@ async function submitAuth(form) {
   const fail = (msg) => { errorEl.textContent = msg; btn.disabled = false; btn.textContent = btn.dataset.label; };
   errorEl.textContent = "";
 
+  const t = signupTexts(form.dataset.lang);   // invitation screens may be in Portuguese
+  const teacher = !!form.dataset.teacher;
   const email = (data.email || "").trim();
-  if ("email" in data && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail("Enter a valid email address.");
-  if (kind === "signup" && !(data.full_name || "").trim()) return fail("Tell us your name.");
-  if ((kind === "signup" || kind === "reset") && (data.password || "").length < 8) return fail("The password must have at least 8 characters.");
+  if ("email" in data && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(t.errEmail);
+  if (kind === "signup" && !(data.full_name || "").trim()) return fail(t.errName);
+  if ((kind === "signup" || kind === "reset") && (data.password || "").length < 8) return fail(t.errPassword);
   if (kind === "login" && !data.password) return fail("Enter your password.");
 
   btn.disabled = true;
-  btn.textContent = "Please wait…";
+  btn.textContent = t.wait;
   try {
     if (kind === "login") {
       await api.auth.signIn({ email, password: data.password });
     } else if (kind === "signup") {
-      const r = await api.auth.signUp({ fullName: data.full_name.trim(), email, password: data.password });
+      const r = await api.auth.signUp({ fullName: data.full_name.trim(), email, password: data.password, toAdmin: teacher });
       if (r.needsConfirmation) {
-        form.closest(".auth-card").innerHTML = `<h1>Check your email</h1>
-          <p class="muted">We sent a confirmation link to <b>${esc(email)}</b>. Open it to activate your account, then sign in.</p>
-          <p class="auth-links"><a href="#/login">Back to sign in</a></p>`;
+        form.closest(".auth-card").innerHTML = `<h1>${t.checkTitle}</h1>
+          <p class="muted">${t.check(esc(email))}</p>`;
+      } else if (teacher) {
+        location.href = "admin.html";
       }
     } else if (kind === "forgot") {
       await api.auth.sendReset(email);
@@ -226,7 +244,7 @@ async function submitAuth(form) {
       location.hash = "#/home";
     }
   } catch (err) {
-    fail(err.message);
+    fail(form.dataset.lang && /authorized/i.test(err.message) ? t.errNotAuthorized : err.message);
   }
 }
 
