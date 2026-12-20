@@ -27,7 +27,6 @@ const state = {
   stats: null,          // cached get_student_stats()
   overlayBookId: null,
   accountMenuOpen: false,
-  ageFilter: "all",
   statusFilter: "all",
   search: "",
   recovering: false,    // arrived from a password-reset email
@@ -141,7 +140,7 @@ function renderAuth(view) {
     `<label class="field"><span>${label}</span><input name="${name}" type="${type}" ${attrs} /></label>`;
   let html;
   if (view === "login") {
-    html = `<h1>Welcome back</h1><p class="muted">Sign in to keep reading.</p>
+    html = `<h1>Welcome back</h1>
       <form id="auth-form" data-form="login" novalidate>
         ${field("email", "Email", "email", 'autocomplete="email" required')}
         ${field("password", "Password", "password", 'autocomplete="current-password" required')}
@@ -153,17 +152,17 @@ function renderAuth(view) {
   } else if (view === "signup") {
     // Accounts are invite-only: the email must have been authorized by the teacher.
     const invited = new URLSearchParams(location.hash.split("?")[1] || "").get("email") || "";
-    html = `<h1>Create your account</h1><p class="muted">Use the email address you gave your teacher. Only authorized emails can create an account.</p>
+    html = `<h1>Create your account</h1><p class="muted">Use the email your teacher authorized.</p>
       <form id="auth-form" data-form="signup" novalidate>
         ${field("full_name", "Your name", "text", 'autocomplete="name" required maxlength="120"')}
         ${field("email", "Email", "email", `autocomplete="email" required value="${esc(invited)}"`)}
-        ${field("password", "Password (at least 8 characters)", "password", 'autocomplete="new-password" required minlength="8"')}
+        ${field("password", "Password", "password", 'autocomplete="new-password" required minlength="8" placeholder="At least 8 characters"')}
         <p class="form-error" role="alert"></p>
         <button class="btn btn-primary btn-block" type="submit">Create account</button>
       </form>
       <p class="auth-links">Already have an account? <a href="#/login"><b>Sign in</b></a></p>`;
   } else if (view === "forgot") {
-    html = `<h1>Reset your password</h1><p class="muted">We'll email you a link to choose a new one.</p>
+    html = `<h1>Reset your password</h1><p class="muted">We'll email you a link.</p>
       <form id="auth-form" data-form="forgot" novalidate>
         ${field("email", "Email", "email", 'autocomplete="email" required')}
         <p class="form-error" role="alert"></p>
@@ -245,9 +244,6 @@ function header() {
     <nav class="nav">
       ${nav("library", "Library", ICON.library(18))}
       ${nav("stats", "Stats", ICON.chart(18))}
-      <button class="icon-btn" data-action="toggle-theme" title="Toggle dark mode" aria-label="Toggle dark mode">
-        ${currentTheme() === "dark" ? ICON.sun(18) : ICON.moon(18)}
-      </button>
       <div class="account">
         <button class="account-btn" data-action="toggle-account" aria-expanded="${state.accountMenuOpen}" aria-haspopup="menu">
           <span class="avatar">${initial}</span><span class="account-name">${esc(firstName())}</span>${ICON.down(16)}
@@ -267,7 +263,6 @@ function accountMenu(initial) {
       <div><strong>${esc(p.full_name || "Student")}</strong><small>${esc(p.email || "")}</small></div>
     </div>
     <a class="menu-item" role="menuitem" href="#/profile">${ICON.user(16)} Profile</a>
-    <a class="menu-item" role="menuitem" href="#/stats">${ICON.chart(16)} My stats</a>
     ${isAdmin() ? `<a class="menu-item" role="menuitem" href="admin.html">${ICON.shield(16)} Admin dashboard</a>` : ""}
     <button class="menu-item" role="menuitem" data-action="toggle-theme">${currentTheme() === "dark" ? ICON.sun(16) : ICON.moon(16)} ${currentTheme() === "dark" ? "Light mode" : "Dark mode"}</button>
     <button class="menu-item" role="menuitem" data-action="sign-out">${ICON.logout(16)} Log out</button>
@@ -297,41 +292,29 @@ function statusIcon(book) {
   return "";
 }
 
-const AGE_FILTERS = [
-  { id: "all", label: "All ages" },
-  { id: "4-6", label: "Ages 4–6", min: 4, max: 6 },
-  { id: "6-9", label: "Ages 6–9", min: 6, max: 9 },
-  { id: "9+", label: "Ages 9+", min: 9, max: 99 },
-];
 const STATUS_FILTERS = [
   { id: "all", label: "All" },
-  { id: "unread", label: "Not read yet" },
-  { id: "progress", label: "In progress" },
+  { id: "unread", label: "New" },
+  { id: "progress", label: "Reading" },
   { id: "read", label: "Finished" },
 ];
 function matchesFilters(book) {
-  const f = AGE_FILTERS.find((x) => x.id === state.ageFilter);
-  if (f && f.id !== "all") {
-    const a = book.age_min ?? 0, b = book.age_max ?? 99;
-    if (!(a <= f.max && b >= f.min)) return false;
-  }
   if (state.statusFilter !== "all" && bookStatus(book) !== state.statusFilter) return false;
   const q = state.search.trim().toLowerCase();
   if (q && !`${book.title} ${book.author}`.toLowerCase().includes(q)) return false;
   return true;
 }
-function filters({ withSearch = false } = {}) {
-  const chips = (list, key, action) => list.map((f) =>
-    `<button class="filter ${state[key] === f.id ? "on" : ""}" data-action="${action}" data-id="${f.id}" aria-pressed="${state[key] === f.id}">${f.label}</button>`).join("");
+function filters() {
+  const chips = STATUS_FILTERS.map((f) =>
+    `<button class="filter ${state.statusFilter === f.id ? "on" : ""}" data-action="status-filter" data-id="${f.id}" aria-pressed="${state.statusFilter === f.id}">${f.label}</button>`).join("");
   return `<div class="filter-bar">
-    ${withSearch ? `<input class="search" type="search" placeholder="Search books…" value="${esc(state.search)}" data-input="search" aria-label="Search books">` : ""}
-    <div class="filters" role="group" aria-label="Reading status">${chips(STATUS_FILTERS, "statusFilter", "status-filter")}</div>
-    <div class="filters" role="group" aria-label="Age">${chips(AGE_FILTERS, "ageFilter", "filter")}</div>
+    <input class="search" type="search" placeholder="Search" value="${esc(state.search)}" data-input="search" aria-label="Search books">
+    <div class="filters" role="group" aria-label="Filter">${chips}</div>
   </div>`;
 }
 
 function libraryGrid() {
-  if (!state.library.length) return emptyView("No books yet", "New books will appear here as soon as they're published.");
+  if (!state.library.length) return emptyView("No books yet");
   const list = state.library.filter(matchesFilters);
   const cards = list.map((b) => `
     <button class="book-card" data-action="open-book" data-id="${b.id}" style="--c:${esc(b.cover_color)}">
@@ -344,7 +327,7 @@ function libraryGrid() {
         ${statusIcon(b)}
       </div>
     </button>`).join("");
-  return `<div class="grid">${cards || `<div class="empty-filter">No books match these filters.</div>`}</div>`;
+  return `<div class="grid">${cards || `<div class="empty-filter">No books found.</div>`}</div>`;
 }
 
 function continueBook() {
@@ -355,26 +338,20 @@ function continueBook() {
 
 function homePage() {
   const inProgress = continueBook();
-  const s = state.stats;
-  const startLabel = inProgress
-    ? `${ICON.play(20)} Continue reading · ${esc(inProgress.title)}`
-    : `${ICON.play(20)} Start new reading`;
+  const st = state.stats.streak;
   return `
   <main class="page">
-    <section class="hero">
-      <div>
-        <h1>Hi, <span class="student-name">${esc(firstName())}</span></h1>
-        <p class="hero-sub">Pick a story and read at your own pace.</p>
-        <button class="btn btn-primary btn-lg" data-action="start-reading" ${state.library.length ? "" : "disabled"}>${startLabel}</button>
-      </div>
-      <div class="hero-stats">
-        <span class="chip" title="Longest: ${s.streak.longest} days">${ICON.flame(16)} <b>${s.streak.current}</b> day streak</span>
-        <span class="chip"><b>${s.totals.avg_wpm ?? "—"}</b> avg WPM</span>
-        <span class="chip"><b>${s.totals.books_completed}</b> book${s.totals.books_completed === 1 ? "" : "s"} finished</span>
-      </div>
+    <section class="hello">
+      <h1>Hi, <span class="student-name">${esc(firstName())}</span></h1>
+      <span class="streak ${st.read_today ? "on" : ""}" title="Day streak · best ${st.longest}">${ICON.flame(18)}<b>${st.current}</b></span>
     </section>
+    ${inProgress ? `<button class="continue-card" data-action="read-book" data-id="${inProgress.id}">
+      ${cover(inProgress, "cover-xs")}
+      <span><small>Continue reading</small><b>${esc(inProgress.title)}</b></span>
+      <span class="continue-go">${ICON.play(20)}</span>
+    </button>` : ""}
     <section>
-      <div class="section-head"><h2>Library</h2>${filters()}</div>
+      <h2 class="section-title">Library</h2>
       ${libraryGrid()}
     </section>
   </main>`;
@@ -384,7 +361,7 @@ function libraryPage() {
   return `
   <main class="page">
     <div class="section-head page-title"><h1>Library</h1></div>
-    ${filters({ withSearch: true })}
+    ${filters()}
     ${libraryGrid()}
   </main>`;
 }
@@ -393,8 +370,7 @@ function bookOverlay() {
   const b = state.library?.find((x) => x.id === state.overlayBookId);
   if (!b) return "";
   const st = bookStatus(b);
-  const minutes = b.word_count ? Math.max(1, Math.round(b.word_count / 100)) : null;
-  const label = st === "read" ? "READ AGAIN" : st === "progress" ? "CONTINUE" : "READ";
+  const label = st === "read" ? "Read again" : st === "progress" ? "Continue" : "Read";
   const pct = Math.round(bookPct(b) * 100);
   return `
   <div class="overlay" data-action="close-overlay-bg">
@@ -406,13 +382,12 @@ function bookOverlay() {
         ${b.author ? `<p class="muted book-author">${esc(b.author)}</p>` : ""}
         <div class="modal-tags">
           <span class="tag tag-age">${esc(ageLabel(b))}</span>
-          <span class="tag">${STATUS_LABEL[st]}${st === "progress" ? ` · ${pct}%` : ""}</span>
-          <span class="tag">${b.page_count} pages · ${formatNumber(b.word_count)} words${minutes ? ` · ~${minutes} min` : ""}</span>
+          ${st === "progress" ? `<span class="tag">${pct}% read</span>` : st === "read" ? `<span class="tag">Finished</span>` : ""}
         </div>
-        <p class="synopsis">${esc(b.description)}</p>
+        ${b.description ? `<p class="synopsis">${esc(b.description)}</p>` : ""}
         <div class="modal-actions">
           <button class="btn btn-primary btn-block" data-action="read-book" data-id="${b.id}">${label}</button>
-          ${b.progress?.times_completed > 0 && b.hasQuiz ? `<a class="btn btn-ghost btn-block" href="#/quiz/${b.id}">${ICON.quiz(18)} Take the quiz again</a>` : ""}
+          ${b.progress?.times_completed > 0 && b.hasQuiz ? `<a class="btn btn-ghost btn-block" href="#/quiz/${b.id}">${ICON.quiz(18)} Quiz</a>` : ""}
         </div>
       </div>
     </div>
@@ -425,8 +400,7 @@ function bookOverlay() {
 function statsPage() {
   return `
   <main class="page">
-    <div class="section-head page-title"><h1>Your stats</h1>
-      <button class="btn btn-ghost btn-sm" data-action="refresh-stats">${ICON.refresh(16)} Refresh</button></div>
+    <div class="section-head page-title"><h1>Stats</h1></div>
     ${statsDashboard(state.stats)}
   </main>`;
 }
@@ -447,16 +421,16 @@ function profilePage() {
     <form class="panel form-panel" data-form="profile" novalidate>
       <label class="field"><span>Name</span><input name="full_name" value="${esc(p.full_name)}" maxlength="120" required></label>
       <label class="field"><span>Email</span><input value="${esc(p.email || "")}" disabled></label>
-      <label class="field"><span>Time zone <small class="muted">— decides when your reading day starts and ends for the streak</small></span>
+      <label class="field"><span>Time zone</span>
         <select name="timezone">${timezoneOptions(p.timezone)}</select></label>
       <p class="form-error" role="alert"></p>
-      <button class="btn btn-primary" type="submit">Save changes</button>
+      <button class="btn btn-primary" type="submit">Save</button>
     </form>
     <form class="panel form-panel" data-form="password" novalidate>
       <h3>Change password</h3>
-      <label class="field"><span>New password (at least 8 characters)</span><input name="password" type="password" autocomplete="new-password" minlength="8"></label>
+      <label class="field"><span>New password</span><input name="password" type="password" autocomplete="new-password" minlength="8"></label>
       <p class="form-error" role="alert"></p>
-      <button class="btn btn-primary" type="submit">Update password</button>
+      <button class="btn btn-primary" type="submit">Change password</button>
     </form>
     <button class="btn btn-ghost" data-action="sign-out">${ICON.logout(18)} Log out</button>
   </main>`;
@@ -555,7 +529,6 @@ document.addEventListener("click", async (e) => {
     case "sign-out":
       try { await api.auth.signOut(); } catch (err) { toast(err.message, "error"); }
       break;
-    case "filter": state.ageFilter = el.dataset.id; renderCurrent(); break;
     case "status-filter": state.statusFilter = el.dataset.id; renderCurrent(); break;
     case "open-book": state.overlayBookId = el.dataset.id; state.lastOpenedBook = el.dataset.id; renderCurrent(); break;
     case "close-overlay":

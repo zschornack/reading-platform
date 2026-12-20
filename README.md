@@ -2,7 +2,7 @@
 
 An English reading platform where students read at their own pace, have their  
 reading speed measured in the background, answer comprehension quizzes and follow
-their progress. The owner manages books, pages and quizzes and follows every
+their progress. The owner manages books, chapters and quizzes and follows every
 student from an admin dashboard.
 
 * **Front end:** plain HTML/CSS/JavaScript (ES modules), no build step. It runs on
@@ -12,7 +12,7 @@ student from an admin dashboard.
 
 ```
 index.html            student app (login, library, reader, quizzes, stats, profile)
-admin.html            admin dashboard (books, pages, quizzes, students)
+admin.html            admin dashboard (books, chapters, quizzes, students)
 js/config.js          ← your Supabase URL + anon key
 js/app.js             student app: routing, pages
 js/reader.js          reader + background reading-time measurement
@@ -40,7 +40,9 @@ docs/WPM.md           how reading speed, sessions and streaks are calculated
       also run it if you already ran 0001–0003)
    5. `supabase/migrations/0005_invite_only.sql` (accounts by invitation only; existing
       accounts keep access)
-   6. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+   6. `supabase/migrations/0006_chapters_as_blocks.sql` (each chapter is one block of
+      text; chapters that had several pages are merged)
+   7. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
       book. You can delete it later from the admin dashboard.
 
    Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)
@@ -107,15 +109,15 @@ python3 -m http.server 8080      # then open http://localhost:8080
 
 ## Using the admin dashboard
 
-1. **Books → New book**: title, author, description, age range, card colour.
-2. **Pages**: add chapters, then pages. Each page is one screen in the reader,
-   and reading speed is measured page by page. Pages of 50–200 words work well,
-   and line breaks separate paragraphs. Pages can be edited, reordered and moved
-   between chapters.
-3. **Quiz**: multiple-choice questions with 2–6 options and one correct answer. A
-   question placed *after page N* is asked right after that page; *end of book*
-   questions come after the last page. The quiz has its own draft/published switch.
-4. **Details**: upload the cover (JPG/PNG/WebP), then **Publish**.
+1. **Books → New book**: title (required), author, description, age range, colour
+   and cover, all on the first screen. Everything can be edited later in **Details**.
+2. **Chapters**: each chapter is a title and its text. In the reader the text
+   appears one sentence at a time; line breaks start a new paragraph. Chapters can
+   be edited, reordered and deleted.
+3. **Quiz**: multiple-choice questions with 2–6 answers and one correct answer, shown
+   *after chapter N* or *at the end of the book*. The quiz has its own
+   draft/published switch.
+4. **Publish** makes the book visible in the library.
 5. **Preview** opens the book in the reader exactly as students see it, including
    drafts and quizzes. Nothing is saved in preview.
 6. **Students**: list with speed, words, time, books, streak and quiz average.
@@ -136,7 +138,7 @@ page. Removing a *waiting* authorization stops that email from signing up. Remov
 an authorization doesn't delete an account that already exists: to remove a student
 completely, delete the user in Supabase **Authentication → Users**.
 
-Deleting a book, page or question keeps the students' history and totals.
+Deleting a book, chapter or question keeps the students' history and totals.
 Unpublishing hides the book from the library but keeps everyone's progress.
 
 ## How the data is protected
@@ -156,7 +158,7 @@ Unpublishing hides the book from the library but keeps everyone's progress.
 
 See **[docs/WPM.md](docs/WPM.md)**. In short: time is measured between presses of
 *Next*, paused whenever the student isn't reading, very fast clicks and long breaks
-are left out, each page is stored once per read-through, and average WPM = measured
+are left out, each chapter is stored once per read-through, and average WPM = measured
 words ÷ measured minutes. A day counts for the streak with at least 2 minutes of
 reading, in the student's own time zone.
 

@@ -32,29 +32,39 @@ with sync_playwright() as p:
         page.keyboard.press("Escape")
         expect(page.locator(".book-modal")).to_have_count(0)
         assert page.evaluate("document.activeElement.classList.contains('book-card')"), "focus returns to the card"
-        # a filter chip keeps focus after the page re-renders
-        page.locator(".filter", has_text="Ages 6–9").focus(); page.keyboard.press("Enter")
-        assert page.evaluate("document.activeElement.textContent.trim()") == "Ages 6–9", "filter keeps focus"
-        page.locator(".filter", has_text="All ages").click()
+        page.get_by_role("link", name="Library").click()
+        page.locator(".filter", has_text="Reading").focus(); page.keyboard.press("Enter")
+        assert page.evaluate("document.activeElement.textContent.trim()") == "Reading", "filter keeps focus"
+        page.locator(".filter", has_text="All").click()
 
         # --- reader: Enter on a focused button does what that button says ---
         page.locator(".book-card", has_text="Snow White").click()
-        page.get_by_role("button", name="READ", exact=True).click()
+        page.get_by_role("button", name="Read", exact=True).click()
         expect(page.locator(".intro-title")).to_be_visible()
-        page.keyboard.press("Enter")                                 # nothing focused: Enter = Start
-        expect(page.locator("#rt-page")).to_have_text("1 / 7")
-        read_seconds(page, 40); page.keyboard.press("Enter")         # -> question
+        page.keyboard.press("Enter")                                 # nothing focused: Enter = Next
+        expect(page.locator(".sentence.current")).to_be_visible()
+        n = page.locator(".sentence").count()
+        for _ in range(n):
+            read_seconds(page, 3); page.keyboard.press("Enter")
+        expect(page.locator(".quiz-q")).to_be_visible()             # questions after the chapter
         page.keyboard.press("2")
         assert page.locator(".option").nth(1).get_attribute("aria-checked") == "true", "aria-checked follows the selection"
         assert page.locator(".option").nth(0).get_attribute("aria-checked") == "false"
         page.keyboard.press("Enter")
         expect(page.locator(".fb-text strong")).to_have_text("Correct!")
         page.keyboard.press("Enter")
-        expect(page.locator("#rt-page")).to_have_text("2 / 7")
+        expect(page.locator(".quiz-q")).to_be_visible()
+        page.keyboard.press("2"); page.keyboard.press("Enter")
+        expect(page.locator(".fb-text strong")).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.locator(".summary-title")).to_have_text("Chapter 1 complete")
+        assert psql("select count(*) from page_reads r join profiles p on p.id = r.student_id where p.email = 'kim@test.com'") == "1"
+        page.keyboard.press("Enter"); page.keyboard.press("Enter")     # chapter 2 intro -> first sentence
+        read_seconds(page, 3); page.keyboard.press("Enter")
+        expect(page.locator(".sentence.read")).to_have_count(1)
         page.locator(".back-btn").focus()
         page.keyboard.press("Enter")                                 # focused Back: goes back, not forward
-        expect(page.locator("#rt-page")).to_have_text("1 / 7")
-        assert psql("select count(*) from page_reads r join profiles p on p.id = r.student_id where p.email = 'kim@test.com'") == "1"
+        expect(page.locator(".sentence.read")).to_have_count(0)
 
         # --- pause menu takes focus and gives it back ---
         page.keyboard.press("Escape")
@@ -66,10 +76,9 @@ with sync_playwright() as p:
         expect(page.locator(".pause")).to_have_count(0)
         assert page.evaluate("document.activeElement.dataset.r") == "primary", "focus back on the reader's Next button"
         page.keyboard.press("Enter")                                 # Enter still means Next
-        expect(page.locator("#rt-page")).to_have_text("1 / 7")
-        expect(page.locator(".fb-text strong")).to_have_text("Correct!")   # page 1 was already read: straight to its answered question
-        page.get_by_role("button", name="Pause and open menu").click()
-        page.get_by_role("button", name="To Library").click()
+        expect(page.locator(".sentence.read")).to_have_count(1)
+        page.get_by_role("button", name="Menu").first.click()
+        page.get_by_role("button", name="Library").click()
 
         # --- a cover image that fails to load falls back to the title ---
         psql("update books set cover_path = 'missing/nope.jpg' where title = 'Snow White'")
@@ -77,7 +86,6 @@ with sync_playwright() as p:
         card = page.locator(".book-card", has_text="Snow White")
         expect(card.locator(".cover img")).to_have_count(0)
         expect(card.locator(".cover-title")).to_be_visible()
-        errors[:] = [e for e in errors if "nope.jpg" not in e and "404" not in e]   # the broken image is on purpose
         psql("update books set cover_path = null where title = 'Snow White'")
 
         # --- long titles don't break the reader header ---
@@ -85,11 +93,11 @@ with sync_playwright() as p:
         page.set_viewport_size({"width": 375, "height": 740})
         page.goto(APP + "/index.html#/library"); page.reload()
         page.locator(".book-card").filter(has_text="Extraordinary").click()
-        page.get_by_role("button", name="CONTINUE", exact=True).click()
-        expect(page.locator("#rt-page")).to_have_text("2 / 7")
+        page.get_by_role("button", name="Continue", exact=True).click()
+        expect(page.locator(".sentence.current")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "no horizontal scroll"
-        box = page.locator("#rt-page").bounding_box()
-        assert box["height"] < 40, f"page counter on one line ({box})"
+        box = page.locator(".rt-text strong").bounding_box()
+        assert box["height"] < 40, f"title on one line ({box})"
         psql("update books set title = 'Snow White' where title like 'The Extraordinary%'")
         page.set_viewport_size({"width": 1280, "height": 860})
         page.goto(APP + "/index.html#/home")
@@ -115,8 +123,8 @@ with sync_playwright() as p:
             page.keyboard.press("Tab")
             if page.evaluate("document.activeElement.dataset.input") == "cover": break
         assert page.evaluate("document.activeElement.dataset.input") == "cover", "cover upload focusable"
-        page.get_by_role("button", name="Save details").click()
-        expect(page.locator(".toast")).to_contain_text("Details saved")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.locator(".toast")).to_contain_text("Saved")
         print("OK admin regressions")
     except Exception:
         page.screenshot(path=f"{SHOTS}/FAIL_regress.png")

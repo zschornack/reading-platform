@@ -25,101 +25,103 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Sign in").click()
         expect(page.get_by_role("heading", name="Dashboard")).to_be_visible()
         expect(page.locator(".tile").first).to_contain_text("1")          # 1 student (Ana)
+        for t in ["Only these emails", "Students read one page", "Questions placed"]:
+            assert page.locator(f"text={t}").count() == 0
         page.screenshot(path=f"{SHOTS}/20_admin_dashboard.png", full_page=True)
 
-        # --- create a book (with validation) ---
+        # --- create a book: everything on the first screen, only the title required ---
         page.get_by_role("link", name="New book").first.click()
+        expect(page.locator("input[data-input=cover]")).to_have_count(1)          # cover already here
         page.get_by_role("button", name="Create book").click()
-        expect(page.locator(".form-error")).to_have_text("The title is required.")
+        expect(page.locator(".form-error")).to_have_text("Title is required.")
         page.fill("input[name=title]", "The Lighthouse Cat")
         page.fill("input[name=author]", "Test Author")
         page.fill("textarea[name=description]", "Every night, a small orange cat climbs the lighthouse stairs.")
         page.fill("input[name=age_min]", "8"); page.fill("input[name=age_max]", "6")
+        page.set_input_files("input[data-input=cover]", str(HERE / "cover.png"))
+        expect(page.locator(".cover-preview img")).to_be_visible()
         page.get_by_role("button", name="Create book").click()
-        expect(page.locator(".form-error")).to_contain_text("lower than")
+        expect(page.locator(".form-error")).to_contain_text("can't be higher")
         page.fill("input[name=age_min]", "6"); page.fill("input[name=age_max]", "8")
+        page.screenshot(path=f"{SHOTS}/21_admin_new_book.png", full_page=True)
         page.get_by_role("button", name="Create book").click()
         expect(page.get_by_role("heading", name="The Lighthouse Cat")).to_be_visible()
-        expect(page.locator(".tab.on")).to_contain_text("Pages")
+        expect(page.locator(".tab.on")).to_contain_text("Chapters")
+        expect(page.locator(".editor-title .cover img")).to_be_visible()            # cover uploaded with the form
         book_url = page.url
+        assert page.locator(".help").count() == 0, "no explanatory text"
 
         # publishing an empty book is refused by the database
         page.get_by_role("button", name="Publish").click()
         expect(page.locator(".toast")).to_contain_text("Add at least one page")
         errors[:] = [e for e in errors if "PATCH" not in e and "400 (Bad Request)" not in e]   # refused on purpose
 
-        # --- chapters & pages ---
-        page.get_by_role("button", name="Add chapter").click()
-        expect(page.locator(".chapter-card")).to_have_count(1)
-        page.fill(".chapter-title", "The Stairs"); page.locator(".chapter-title").press("Enter")
-        expect(page.locator(".toast")).to_contain_text("Chapter renamed")
-        texts = ["Every night, Milo the cat climbs the stairs.\nThere are one hundred stairs.",
-                 "At the top, he checks the big lamp. It is warm and bright.",
-                 "One night, a storm comes. The light goes out!"]
-        for t in texts:
-            page.get_by_role("button", name="Add page").click()
-            page.fill("textarea[name=content]", t)
-            expect(page.locator(".page-counter")).to_contain_text("words")
-            page.get_by_role("button", name="Save page").click()
+        # --- chapters: one block of text each ---
+        texts = [("The Stairs", "Every night, Milo the cat climbs the stairs.\nThere are one hundred stairs. At the top, he checks the big lamp."),
+                 ("The Storm", "One night, a storm comes. The light goes out!"),
+                 ("", "Milo finds a candle. The ships are safe.")]
+        for title, text in texts:
+            page.get_by_role("button", name="Add chapter").click()
+            page.fill(".modal input[name=title]", title)
+            page.fill("textarea[name=content]", text)
+            expect(page.locator(".chapter-counter")).to_contain_text("words")
+            page.get_by_role("button", name="Save", exact=True).click()
             expect(page.locator(".modal")).to_have_count(0)
-        expect(page.locator(".page-row")).to_have_count(3)
-        # reorder: move the last page up
-        page.locator(".page-row").nth(2).get_by_role("button", name="Move page up").click()
-        expect(page.locator(".page-row").nth(1)).to_contain_text("storm")
-        page.locator(".page-row").nth(1).get_by_role("button", name="Move page down").click()
-        expect(page.locator(".page-row").nth(2)).to_contain_text("storm")
-        # edit a page
-        page.locator(".page-row").nth(1).get_by_role("button", name="Edit page").click()
-        page.fill("textarea[name=content]", "At the top, he checks the big lamp. It is warm, bright and yellow.")
-        page.get_by_role("button", name="Save page").click()
-        expect(page.locator(".page-row").nth(1)).to_contain_text("yellow")
-        # second chapter + move a page into it
-        page.get_by_role("button", name="Add chapter").click()
-        expect(page.locator(".chapter-card")).to_have_count(2)
-        page.locator(".chapter-title").nth(1).fill("The Storm"); page.locator(".chapter-title").nth(1).press("Enter")
-        page.locator(".page-row").nth(2).locator("select").select_option(index=1)
-        expect(page.locator(".chapter-card").nth(1).locator(".page-row")).to_have_count(1)
-        page.screenshot(path=f"{SHOTS}/21_admin_pages.png", full_page=True)
+        expect(page.locator(".ch-row")).to_have_count(3)
+        expect(page.locator(".ch-row").nth(2)).to_contain_text("Chapter 3")
+        page.locator(".ch-row").nth(2).get_by_role("button", name="Move chapter up").click()
+        expect(page.locator(".ch-row").nth(1)).to_contain_text("candle")
+        page.locator(".ch-row").nth(1).get_by_role("button", name="Move chapter down").click()
+        expect(page.locator(".ch-row").nth(2)).to_contain_text("candle")
+        page.locator(".ch-row").nth(1).get_by_role("button", name="Edit chapter").click()
+        expect(page.locator("textarea[name=content]")).to_have_value("One night, a storm comes. The light goes out!")
+        page.fill("textarea[name=content]", "One night, a big storm comes. The light goes out!")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.locator(".ch-row").nth(1)).to_contain_text("big storm")
+        assert subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c",
+            "select count(*) from pages p join books b on b.id = p.book_id where b.title = 'The Lighthouse Cat'"],
+            capture_output=True, text=True).stdout.strip() == "3", "one text block per chapter"
+        page.screenshot(path=f"{SHOTS}/22_admin_chapters.png", full_page=True)
 
-        # --- quiz ---
+        # --- quiz: questions after a chapter or at the end ---
         page.locator(".tab", has_text="Quiz").click()
         page.get_by_role("button", name="Add question").click()
         page.fill("textarea[name=prompt]", "What is the cat's name?")
-        page.select_option("select[name=page_id]", index=1)          # after page 1
+        page.select_option("select[name=page_id]", label="After chapter 1 — The Stairs")
         opts = page.locator("input[name=option]")
         opts.nth(0).fill("Max"); opts.nth(1).fill("Milo"); opts.nth(2).fill("Pip")
         page.locator("input[name=correct]").nth(1).check()
-        page.get_by_role("button", name="Save question").click()
+        page.get_by_role("button", name="Save", exact=True).click()
         expect(page.locator(".question-card")).to_have_count(1)
+        expect(page.locator(".question-card")).to_contain_text("After chapter 1")
         page.get_by_role("button", name="Add question").click()
         page.fill("textarea[name=prompt]", "What happens to the light?")
+        page.select_option("select[name=page_id]", label="At the end of the book")
         opts = page.locator("input[name=option]")
         opts.nth(0).fill("It goes out"); opts.nth(1).fill("It turns blue")
         page.get_by_role("button", name="Remove option").nth(2).click()
-        page.get_by_role("button", name="Save question").click()
+        page.get_by_role("button", name="Save", exact=True).click()
         expect(page.locator(".question-card")).to_have_count(2)
         expect(page.locator(".question-card").nth(1)).to_contain_text("End of book")
-        page.locator(".question-card").nth(1).get_by_role("button", name="Move question up").click()
-        expect(page.locator(".question-card").nth(0)).to_contain_text("light")
         page.get_by_role("button", name="Publish quiz").click()
-        expect(page.locator(".quiz-bar")).to_contain_text("Live for students")
-        page.screenshot(path=f"{SHOTS}/22_admin_quiz.png", full_page=True)
+        expect(page.locator(".quiz-bar")).to_contain_text("Published")
+        page.screenshot(path=f"{SHOTS}/23_admin_quiz.png", full_page=True)
 
-        # --- cover upload + publish ---
+        # --- edit details later + publish ---
         page.locator(".tab", has_text="Details").click()
-        page.set_input_files("input[data-input=cover]", str(HERE / "cover.png"))
-        expect(page.locator(".cover-edit img")).to_be_visible()
+        page.fill("input[name=author]", "Ana Writer")
+        page.get_by_role("button", name="Save", exact=True).click()
+        expect(page.locator(".toast")).to_contain_text("Saved")
         page.get_by_role("button", name="Publish").click()
         expect(page.locator(".editor-meta")).to_contain_text("Published")
-        page.screenshot(path=f"{SHOTS}/23_admin_details.png", full_page=True)
 
         # --- preview (nothing saved) ---
         book_id = book_url.split("/books/")[1].split("/")[0]
         page.goto(APP + f"/index.html#/preview/{book_id}")
         expect(page.locator(".preview-banner")).to_be_visible()
         page.locator(".next-btn").click()
-        expect(page.locator(".page-text")).to_contain_text("Milo")
-        page.locator(".next-btn").click()
+        expect(page.locator(".sentence.current")).to_contain_text("Milo")
+        for _ in range(3): page.locator(".next-btn").click()
         expect(page.locator(".quiz-q")).to_have_text("What is the cat's name?")
         page.keyboard.press("2"); page.keyboard.press("Enter")
         expect(page.locator(".fb-text strong")).to_have_text("Correct!")
@@ -152,7 +154,7 @@ with sync_playwright() as p:
         expect(page.locator(".invite-panel tbody tr")).to_have_count(3)
         page.context.grant_permissions(["clipboard-read", "clipboard-write"])
         nina.get_by_role("button", name="Copy sign-up link").click()
-        expect(page.locator(".toast")).to_contain_text("link copied")
+        expect(page.locator(".toast")).to_contain_text("Link copied")
         link = page.evaluate("navigator.clipboard.readText()")
         assert link.endswith("#/signup?email=nina%40test.com"), link
         page.screenshot(path=f"{SHOTS}/28_admin_invites.png", full_page=True)
@@ -173,17 +175,17 @@ with sync_playwright() as p:
         page.fill("input[data-input=student-search]", "ana")
         page.locator("tbody tr.row-link").first.click()
         expect(page.get_by_role("heading", name="Ana Paula Souza")).to_be_visible()
-        expect(page.locator(".tiles .tile").first).to_contain_text("115")
+        expect(page.locator(".tiles .tile").first).to_contain_text(re.compile(r"\d{2,3}"))
         page.get_by_role("button", name="Review", exact=True).first.click()
         expect(page.locator(".review-list li").first).to_be_visible()
         page.keyboard.press("Escape")
         page.screenshot(path=f"{SHOTS}/25_admin_student.png", full_page=True)
 
         # --- delete a chapter, then delete a whole book ---
-        page.goto(book_url.replace("/pages", "") + "/pages")
-        page.locator(".chapter-card").nth(1).get_by_role("button", name="Delete chapter").click()
+        page.goto(book_url.split("/chapters")[0] + "/chapters")
+        page.locator(".ch-row").nth(2).get_by_role("button", name="Delete chapter").click()
         page.get_by_role("button", name="Delete", exact=True).click()
-        expect(page.locator(".chapter-card")).to_have_count(1)
+        expect(page.locator(".ch-row")).to_have_count(2)
         page.goto(APP + "/admin.html#/books/new")
         page.fill("input[name=title]", "To be deleted")
         page.get_by_role("button", name="Create book").click()

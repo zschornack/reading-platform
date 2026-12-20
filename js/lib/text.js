@@ -38,3 +38,12 @@ export function splitSentences(text) {
   }
   return out;
 }
+
+/* Sentences with a flag on the first one of each paragraph (for spacing in the reader). */
+export function splitLines(text) {
+  const out = [];
+  splitParagraphs(text).forEach((para) => {
+    splitSentences(para).forEach((t, i) => out.push({ text: t, newPara: i === 0 && out.length > 0 }));
+  });
+  return out;
+}

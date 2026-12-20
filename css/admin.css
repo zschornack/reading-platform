@@ -115,3 +115,16 @@
 .invite-panel code { word-break: break-all; }
 .sub-title { font-size: 22px; font-weight: 800; margin: 0 0 14px; }
 @media (max-width: 760px) { .invite-form { grid-template-columns: 1fr; } }
+
+/* chapters: one block of text each */
+.ch-list { list-style: none; margin: 0 0 22px; padding: 6px 20px; display: flex; flex-direction: column; }
+.ch-row { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.ch-row:last-child { border-bottom: 0; }
+.ch-main { flex: 1; min-width: 220px; text-align: left; display: flex; flex-direction: column; gap: 3px; }
+.ch-main b { font-size: 17px; }
+.ch-main span { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.ch-main:hover b { text-decoration: underline; }
+.cover-preview { display: flex; }
+.side-col > .btn-danger { align-self: flex-start; }
+.quiz-bar { padding: 0; border: 0; background: none; }
+textarea[data-input=chapter-text] { min-height: 40vh; font-size: 16px; line-height: 1.6; }

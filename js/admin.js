@@ -16,7 +16,7 @@ import {
   loadingView, errorView, emptyView, initTheme, setTheme, currentTheme, notConfiguredView,
   focusDialog, restoreFocus, trapTab,
 } from "./lib/util.js";
-import { countWords, splitSentences } from "./lib/text.js";
+import { countWords } from "./lib/text.js";
 import { statsDashboard, attemptReview } from "./lib/stats-view.js";
 
 initTheme();
@@ -156,7 +156,7 @@ function dashboardPage() {
   <div class="tiles">
     ${tile("Students", o.students, `${o.active_students_7d} read in the last 7 days`)}
     ${tile("Books published", o.books_published, `${o.books_draft} draft${o.books_draft === 1 ? "" : "s"}`)}
-    ${tile("Pages read", formatNumber(o.pages_read_7d), "last 7 days")}
+    ${tile("Chapters read", formatNumber(o.pages_read_7d), "last 7 days")}
     ${tile("Words read", formatNumber(o.words_read_7d), "last 7 days")}
     ${tile("Quizzes done", o.quiz_attempts_7d, "last 7 days")}
   </div>
@@ -170,7 +170,7 @@ function dashboardPage() {
     <section class="panel dash-books"><div class="panel-head"><h3>Books</h3><a class="link-btn" href="#/books">Manage books</a></div>
       ${books.length ? `<div class="table-wrap"><table class="table"><tbody>${books.slice(0, 6).map((b) => `
         <tr class="row-link" data-href="#/books/${b.id}"><td><div class="book-cell">${cover(b, "cover-xs")}<a class="row-title" href="#/books/${b.id}">${esc(b.title)}</a></div></td>
-        <td>${statusPill(b.status)}</td><td class="num">${b.page_count} pages</td></tr>`).join("")}</tbody></table></div>`
+        <td>${statusPill(b.status)}</td><td class="num">${b.page_count} ch.</td></tr>`).join("")}</tbody></table></div>`
         : emptyView("No books yet", "", `<a class="btn btn-primary btn-sm" href="#/books/new">${ICON.plus(16)} Add the first book</a>`)}
     </section>
   </div>`;
@@ -197,9 +197,9 @@ function booksPage() {
   <div class="section-head page-title"><h1>Books</h1>
     <a class="btn btn-primary btn-sm" href="#/books/new">${ICON.plus(16)} New book</a></div>
   ${books.length ? `<section class="panel"><div class="table-wrap"><table class="table">
-    <thead><tr><th>Book</th><th>Status</th><th>Age</th><th class="num">Pages</th><th class="num">Words</th><th>Quiz</th><th>Updated</th></tr></thead>
+    <thead><tr><th>Book</th><th>Status</th><th>Age</th><th class="num">Chapters</th><th class="num">Words</th><th>Quiz</th><th>Updated</th></tr></thead>
     <tbody>${rows}</tbody></table></div></section>`
-    : emptyView("No books yet", "Create a book, add its pages and publish it when it's ready.", `<a class="btn btn-primary" href="#/books/new">${ICON.plus(18)} New book</a>`)}`;
+    : emptyView("No books yet", "", `<a class="btn btn-primary" href="#/books/new">${ICON.plus(18)} New book</a>`)}`;
 }
 
 /* ==========================================================================
@@ -211,12 +211,14 @@ function bookEditorPage(tab) {
   const b = d.book;
   const tabLink = (id, label, icon, count) =>
     `<a class="tab ${tab === id ? "on" : ""}" href="#/books/${b.id}${id === "details" ? "" : "/" + id}">${icon} ${label}${count != null ? ` <span class="count">${count}</span>` : ""}</a>`;
-  const head = isNew ? `<div class="section-head page-title"><h1>New book</h1></div>` : `
+  const head = isNew ? `
+    <div class="editor-head"><a class="link-btn" href="#/books">${ICON.left(16)} Books</a>
+      <div class="editor-title"><h1>New book</h1></div></div>` : `
     <div class="editor-head">
       <a class="link-btn" href="#/books">${ICON.left(16)} Books</a>
       <div class="editor-title">
         ${cover(b, "cover-xs")}
-        <div><h1>${esc(b.title)}</h1><div class="editor-meta">${statusPill(b.status)} <span class="muted">${b.page_count} pages · ${formatNumber(b.word_count)} words</span></div></div>
+        <div><h1>${esc(b.title)}</h1><div class="editor-meta">${statusPill(b.status)} <span class="muted">${d.chapters.length} chapter${d.chapters.length === 1 ? "" : "s"} · ${formatNumber(b.word_count)} words</span></div></div>
       </div>
       <div class="editor-actions">
         <a class="btn btn-ghost btn-sm" href="index.html#/preview/${b.id}" target="_blank" rel="noopener" ${b.page_count ? "" : 'aria-disabled="true" data-a="need-pages"'}>${ICON.eye(16)} Preview</a>
@@ -227,52 +229,48 @@ function bookEditorPage(tab) {
     </div>
     <nav class="tabs">
       ${tabLink("details", "Details", ICON.edit(16))}
-      ${tabLink("pages", "Pages", ICON.page(16), d.pages.length)}
+      ${tabLink("chapters", "Chapters", ICON.page(16), d.chapters.length)}
       ${tabLink("quiz", "Quiz", ICON.quiz(16), d.questions.length)}
     </nav>`;
   let body;
   if (isNew || tab === "details") body = detailsForm(b, isNew);
-  else if (tab === "pages") body = pagesEditor(d);
+  else if (tab === "chapters" || tab === "pages") body = chaptersEditor(d);
   else body = quizEditor(d);
   return head + body;
 }
 
+/* Title is the only required field; the cover is sent together with the form. */
 function detailsForm(b, isNew) {
   const num = (v) => (v == null ? "" : v);
   return `
-  <div class="details-grid">
-    <form class="panel form-panel" data-form="book" novalidate>
-      <label class="field"><span>Title *</span><input name="title" value="${esc(b.title)}" maxlength="200" required></label>
+  <form class="details-grid" data-form="book" novalidate>
+    <div class="panel form-panel">
+      <label class="field"><span>Title</span><input name="title" value="${esc(b.title)}" maxlength="200" required></label>
       <label class="field"><span>Author</span><input name="author" value="${esc(b.author)}" maxlength="200"></label>
-      <label class="field"><span>Description <small class="muted">— shown in the library</small></span><textarea name="description" rows="5" maxlength="5000">${esc(b.description)}</textarea></label>
+      <label class="field"><span>Description</span><textarea name="description" rows="5" maxlength="5000">${esc(b.description)}</textarea></label>
       <div class="field-row">
         <label class="field"><span>Age from</span><input name="age_min" type="number" min="0" max="99" value="${num(b.age_min)}"></label>
         <label class="field"><span>Age to</span><input name="age_max" type="number" min="0" max="99" value="${num(b.age_max)}"></label>
-        <label class="field"><span>Card colour</span><input name="cover_color" type="color" value="${esc(b.cover_color)}"></label>
+        <label class="field"><span>Colour</span><input name="cover_color" type="color" value="${esc(b.cover_color)}"></label>
       </div>
       <p class="form-error" role="alert"></p>
       <div class="form-actions">
-        <button class="btn btn-primary" type="submit">${isNew ? "Create book" : "Save details"}</button>
+        <button class="btn btn-primary" type="submit">${isNew ? "Create book" : "Save"}</button>
         ${isNew ? `<a class="btn btn-ghost" href="#/books">Cancel</a>` : ""}
       </div>
-    </form>
-    ${isNew ? `<div class="panel muted">After creating the book you can upload a cover, add chapters and pages, and write the quiz. New books start as drafts: students only see them after you publish.</div>` : `
+    </div>
     <div class="side-col">
       <section class="panel cover-panel">
         <h3>Cover</h3>
-        ${cover(b, "cover-edit")}
-        <label class="btn btn-ghost btn-sm file-btn">${ICON.image(16)} ${b.cover_path ? "Replace image" : "Upload image"}
-          <input type="file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" data-input="cover"></label>
-        ${b.cover_path ? `<button class="link-btn" data-a="remove-cover">Remove image</button>` : ""}
-        <p class="muted small">JPG, PNG or WebP, up to 5 MB. Portrait (3:4) works best. Without an image, the card colour and title are shown.</p>
+        <div class="cover-preview">${cover(b, "cover-edit")}</div>
+        <label class="btn btn-ghost btn-sm file-btn">${ICON.image(16)} <span>${b.cover_path ? "Replace" : "Choose image"}</span>
+          <input type="file" name="cover_file" class="visually-hidden" accept="image/jpeg,image/png,image/webp" data-input="cover"></label>
+        ${b.cover_path ? `<button type="button" class="link-btn" data-a="remove-cover">Remove</button>` : ""}
+        <p class="muted small">JPG, PNG or WebP · up to 5 MB</p>
       </section>
-      <section class="panel danger-zone">
-        <h3>Delete book</h3>
-        <p class="muted small">Removes the book, its pages and quiz. Students' reading history and statistics are kept.</p>
-        <button class="btn btn-danger btn-sm" data-a="delete-book">${ICON.trash(16)} Delete book</button>
-      </section>
-    </div>`}
-  </div>`;
+      ${isNew ? "" : `<button type="button" class="btn btn-danger btn-sm" data-a="delete-book">${ICON.trash(16)} Delete book</button>`}
+    </div>
+  </form>`;
 }
 
 function readBookForm(form) {
@@ -286,89 +284,84 @@ function readBookForm(form) {
     age_max: toAge(f.age_max),
     cover_color: f.cover_color,
   };
-  if (!out.title) throw new Error("The title is required.");
-  for (const k of ["age_min", "age_max"]) if (out[k] != null && (!Number.isInteger(out[k]) || out[k] < 0 || out[k] > 99)) throw new Error("Ages must be whole numbers between 0 and 99.");
-  if (out.age_min != null && out.age_max != null && out.age_min > out.age_max) throw new Error("'Age from' must be lower than 'Age to'.");
+  if (!out.title) throw new Error("Title is required.");
+  for (const k of ["age_min", "age_max"]) if (out[k] != null && (!Number.isInteger(out[k]) || out[k] < 0 || out[k] > 99)) throw new Error("Age must be a whole number from 0 to 99.");
+  if (out.age_min != null && out.age_max != null && out.age_min > out.age_max) throw new Error("'Age from' can't be higher than 'Age to'.");
   return out;
 }
 
-/* ---------- Pages ---------- */
-function pagesEditor(d) {
-  const pagesByChapter = new Map(d.chapters.map((c) => [c.id, []]));
-  d.pages.slice().sort((a, b) => a.position - b.position).forEach((p) => pagesByChapter.get(p.chapter_id)?.push(p));
-  let n = 0;
-  const chapters = d.chapters.map((c, ci) => {
-    const pages = pagesByChapter.get(c.id);
-    const words = pages.reduce((a, p) => a + p.word_count, 0);
+/* ---------- Chapters (each chapter is one block of text) ---------- */
+function chapterText(d, chapterId) {
+  return d.pages.filter((p) => p.chapter_id === chapterId).sort((a, b) => a.position - b.position).map((p) => p.content).join("\n\n");
+}
+function chapterWords(d, chapterId) {
+  return d.pages.filter((p) => p.chapter_id === chapterId).reduce((a, p) => a + p.word_count, 0);
+}
+
+function chaptersEditor(d) {
+  const rows = d.chapters.map((c, ci) => {
+    const text = chapterText(d, c.id);
     return `
-    <section class="panel chapter-card" data-chapter="${c.id}">
-      <div class="chapter-head">
-        <span class="ch-icon">${ci + 1}</span>
-        <input class="input chapter-title" value="${esc(c.title)}" placeholder="Chapter ${ci + 1} title" data-input="chapter-title" data-id="${c.id}" maxlength="200" aria-label="Chapter ${ci + 1} title">
-        <span class="muted small nowrap">${pages.length} page${pages.length === 1 ? "" : "s"} · ${formatNumber(words)} words</span>
-        <div class="row-actions">
-          <button class="icon-btn" data-a="chapter-up" data-id="${c.id}" ${ci === 0 ? "disabled" : ""} aria-label="Move chapter up">${ICON.up(16)}</button>
-          <button class="icon-btn" data-a="chapter-down" data-id="${c.id}" ${ci === d.chapters.length - 1 ? "disabled" : ""} aria-label="Move chapter down">${ICON.down(16)}</button>
-          <button class="icon-btn danger" data-a="chapter-delete" data-id="${c.id}" aria-label="Delete chapter">${ICON.trash(16)}</button>
-        </div>
+    <li class="ch-row">
+      <span class="ch-icon">${ci + 1}</span>
+      <button class="ch-main" data-a="chapter-edit" data-id="${c.id}">
+        <b>${esc(c.title || `Chapter ${ci + 1}`)}</b>
+        <span class="muted">${esc(text.slice(0, 160))}${text.length > 160 ? "…" : ""}</span>
+      </button>
+      <span class="muted small nowrap">${formatNumber(chapterWords(d, c.id))} words</span>
+      <div class="row-actions">
+        <button class="icon-btn" data-a="chapter-up" data-id="${c.id}" ${ci === 0 ? "disabled" : ""} aria-label="Move chapter up">${ICON.up(16)}</button>
+        <button class="icon-btn" data-a="chapter-down" data-id="${c.id}" ${ci === d.chapters.length - 1 ? "disabled" : ""} aria-label="Move chapter down">${ICON.down(16)}</button>
+        <button class="icon-btn" data-a="chapter-edit" data-id="${c.id}" aria-label="Edit chapter">${ICON.edit(16)}</button>
+        <button class="icon-btn danger" data-a="chapter-delete" data-id="${c.id}" aria-label="Delete chapter">${ICON.trash(16)}</button>
       </div>
-      <ol class="page-list">
-        ${pages.map((p, pi) => { n++; return `
-        <li class="page-row">
-          <span class="page-num">${n}</span>
-          <button class="page-snippet" data-a="page-edit" data-id="${p.id}"><span>${esc(p.content.slice(0, 180))}${p.content.length > 180 ? "…" : ""}</span><small class="muted">${p.word_count} words</small></button>
-          <div class="row-actions">
-            <button class="icon-btn" data-a="page-up" data-id="${p.id}" ${pi === 0 ? "disabled" : ""} aria-label="Move page up">${ICON.up(16)}</button>
-            <button class="icon-btn" data-a="page-down" data-id="${p.id}" ${pi === pages.length - 1 ? "disabled" : ""} aria-label="Move page down">${ICON.down(16)}</button>
-            ${d.chapters.length > 1 ? `<select class="input move-select" data-input="page-move" data-id="${p.id}" aria-label="Move to chapter">
-              <option value="">Move to…</option>${d.chapters.filter((x) => x.id !== c.id).map((x) => `<option value="${x.id}">Chapter ${d.chapters.indexOf(x) + 1}${x.title ? ": " + esc(x.title) : ""}</option>`).join("")}
-            </select>` : ""}
-            <button class="icon-btn" data-a="page-edit" data-id="${p.id}" aria-label="Edit page">${ICON.edit(16)}</button>
-            <button class="icon-btn danger" data-a="page-delete" data-id="${p.id}" aria-label="Delete page">${ICON.trash(16)}</button>
-          </div>
-        </li>`; }).join("")}
-      </ol>
-      <button class="btn btn-ghost btn-sm" data-a="page-add" data-chapter="${c.id}">${ICON.plus(16)} Add page</button>
-    </section>`;
+    </li>`;
   }).join("");
   return `
-    <p class="muted help">Students read one page at a time and press <b>Next</b> to continue — reading speed is measured between those clicks. Pages of 50–200 words work well. Use line breaks to separate paragraphs.</p>
-    ${d.chapters.length ? chapters : emptyView("No chapters yet", "Every page belongs to a chapter. Even a short text needs one.")}
+    ${d.chapters.length ? `<ol class="ch-list panel">${rows}</ol>` : emptyView("No chapters yet")}
     <button class="btn btn-primary" data-a="chapter-add">${ICON.plus(18)} Add chapter</button>`;
 }
 
-function pageModal(page, chapterId) {
-  const text = page?.content || "";
-  openModal(page ? "Edit page" : "New page", `
-    <form data-form="page" data-id="${page?.id || ""}" data-chapter="${chapterId}" novalidate>
-      <label class="field"><span>Page text</span>
-        <textarea name="content" rows="12" maxlength="20000" data-input="page-text" placeholder="Type or paste the text of this page…">${esc(text)}</textarea></label>
-      <p class="muted small page-counter"></p>
-      <details class="split-preview"><summary>How "One sentence" mode will split this page</summary><ol></ol></details>
+function chapterModal(d, chapter) {
+  const n = chapter ? d.chapters.indexOf(chapter) + 1 : d.chapters.length + 1;
+  openModal(chapter ? `Chapter ${n}` : "New chapter", `
+    <form data-form="chapter" data-id="${chapter?.id || ""}" novalidate>
+      <label class="field"><span>Title</span><input name="title" value="${esc(chapter?.title || "")}" maxlength="200" placeholder="Chapter ${n}"></label>
+      <label class="field"><span>Text</span>
+        <textarea name="content" rows="16" data-input="chapter-text">${esc(chapter ? chapterText(d, chapter.id) : "")}</textarea></label>
+      <p class="muted small chapter-counter"></p>
       <p class="form-error" role="alert"></p>
       <div class="modal-foot">
         <button class="btn btn-ghost" type="button" data-a="close-modal">Cancel</button>
-        <button class="btn btn-primary" type="submit">Save page</button>
+        <button class="btn btn-primary" type="submit">Save</button>
       </div>
     </form>`, { wide: true });
-  updatePageCounter();
+  updateChapterCounter();
 }
-function updatePageCounter() {
-  const ta = $("textarea[data-input=page-text]");
-  if (!ta) return;
-  const sentences = splitSentences(ta.value);
-  $(".page-counter").textContent = `${countWords(ta.value)} words · ${sentences.length} sentence${sentences.length === 1 ? "" : "s"} · ~${Math.max(1, Math.round(countWords(ta.value) / 100 * 60))} s at 100 WPM`;
-  $(".split-preview ol").innerHTML = sentences.map((s) => `<li>${esc(s)}</li>`).join("");
+function updateChapterCounter() {
+  const ta = $("textarea[data-input=chapter-text]");
+  if (ta) $(".chapter-counter").textContent = `${formatNumber(countWords(ta.value))} words`;
 }
 
 /* ---------- Quiz ---------- */
+/* Questions point at the chapter's text (its page); this maps page → chapter number. */
+function chapterOfPage(d) {
+  const m = new Map();
+  d.chapters.forEach((c, i) => d.pages.filter((p) => p.chapter_id === c.id).forEach((p) => m.set(p.id, i + 1)));
+  return m;
+}
+function chapterTargets(d) {
+  return d.chapters.map((c, i) => {
+    const page = d.pages.filter((p) => p.chapter_id === c.id).sort((a, b) => a.position - b.position)[0];
+    return page && { pageId: page.id, label: `After chapter ${i + 1}${c.title ? ` — ${c.title}` : ""}` };
+  }).filter(Boolean);
+}
+
 function quizEditor(d) {
-  const pageNo = new Map();
-  const ordered = orderedPages(d);
-  ordered.forEach((p, i) => pageNo.set(p.id, i + 1));
+  const chNo = chapterOfPage(d);
   const q = d.quiz;
   const questions = d.questions;
-  const placement = (x) => (x.page_id && pageNo.has(x.page_id) ? `After page ${pageNo.get(x.page_id)}` : "End of book");
+  const placement = (x) => (x.page_id && chNo.has(x.page_id) ? `After chapter ${chNo.get(x.page_id)}` : "End of book");
   const list = questions.map((x, i) => `
     <li class="panel question-card">
       <div class="question-head">
@@ -386,31 +379,27 @@ function quizEditor(d) {
         </div>
       </div>
     </li>`).join("");
+  const hasTargets = chapterTargets(d).length > 0;
   return `
-    <div class="quiz-bar panel">
-      <div><b>Quiz status:</b> ${q ? (q.status === "published" ? `<span class="pill pill-ok">${ICON.check(13)} Live for students</span>` : `<span class="pill pill-draft">Draft — hidden from students</span>`) : `<span class="muted">no questions yet</span>`}
-        ${d.book.status !== "published" ? `<p class="muted small">The book itself is still a draft, so students can't see the quiz yet either.</p>` : ""}</div>
+    ${q && questions.length ? `<div class="quiz-bar">
+      ${q.status === "published" ? `<span class="pill pill-ok">${ICON.check(13)} Published</span>` : `<span class="pill pill-draft">Draft</span>`}
       <div class="editor-actions">
-        ${questions.length ? `<a class="btn btn-ghost btn-sm" href="index.html#/preview/${d.book.id}" target="_blank" rel="noopener">${ICON.eye(16)} Preview with quiz</a>` : ""}
-        ${q && questions.length ? (q.status === "published"
-          ? `<button class="btn btn-ghost btn-sm" data-a="quiz-unpublish">Unpublish quiz</button>`
-          : `<button class="btn btn-success btn-sm" data-a="quiz-publish">${ICON.check(16)} Publish quiz</button>`) : ""}
+        <a class="btn btn-ghost btn-sm" href="index.html#/preview/${d.book.id}" target="_blank" rel="noopener">${ICON.eye(16)} Preview</a>
+        ${q.status === "published"
+          ? `<button class="btn btn-ghost btn-sm" data-a="quiz-unpublish">Unpublish</button>`
+          : `<button class="btn btn-success btn-sm" data-a="quiz-publish">${ICON.check(16)} Publish quiz</button>`}
       </div>
-    </div>
-    <p class="muted help">Questions placed <b>after a page</b> appear as a quick check right after the student reads it. <b>End of book</b> questions appear after the last page. Every answer is saved; students can retake the whole quiz after finishing the book.</p>
-    ${questions.length ? `<ol class="question-list">${list}</ol>` : emptyView("No questions yet")}
-    <button class="btn btn-primary" data-a="q-add" ${ordered.length ? "" : "disabled"}>${ICON.plus(18)} Add question</button>
-    ${ordered.length ? "" : `<p class="muted small">Add pages first, so questions can be placed after them.</p>`}`;
-}
-
-function orderedPages(d) {
-  const chPos = new Map(d.chapters.map((c) => [c.id, c.position]));
-  return d.pages.slice().sort((a, b) => chPos.get(a.chapter_id) - chPos.get(b.chapter_id) || a.position - b.position);
+    </div>` : ""}
+    ${questions.length ? `<ol class="question-list">${list}</ol>` : emptyView("No questions yet", hasTargets ? "" : "Add a chapter first.")}
+    <button class="btn btn-primary" data-a="q-add" ${hasTargets ? "" : "disabled"}>${ICON.plus(18)} Add question</button>`;
 }
 
 function questionModal(q) {
   const d = state.data;
-  const pages = orderedPages(d);
+  const targets = chapterTargets(d);
+  const chNo = chapterOfPage(d);
+  // a question still pointing at an old, merged page shows under its chapter
+  const current = q?.page_id ? targets.find((t) => chNo.get(t.pageId) === chNo.get(q.page_id))?.pageId : "";
   const options = q ? q.options.map((o) => ({ text: o.text, correct: o.id === q.correct_option_id })) : [{ text: "", correct: true }, { text: "", correct: false }, { text: "", correct: false }];
   const opt = (o, i) => `
     <div class="option-edit">
@@ -421,23 +410,24 @@ function questionModal(q) {
   openModal(q ? "Edit question" : "New question", `
     <form data-form="question" data-id="${q?.id || ""}" novalidate>
       <label class="field"><span>Question</span><textarea name="prompt" rows="2" maxlength="1000" required>${esc(q?.prompt || "")}</textarea></label>
-      <label class="field"><span>When to ask it</span>
+      <label class="field"><span>Show</span>
         <select name="page_id">
-          <option value="">At the end of the book</option>
-          ${pages.map((p, i) => `<option value="${p.id}" ${q?.page_id === p.id ? "selected" : ""}>After page ${i + 1} — ${esc(p.content.slice(0, 60))}${p.content.length > 60 ? "…" : ""}</option>`).join("")}
+          ${targets.map((t) => `<option value="${t.pageId}" ${current === t.pageId ? "selected" : ""}>${esc(t.label)}</option>`).join("")}
+          <option value="" ${q && !current ? "selected" : ""}>At the end of the book</option>
         </select></label>
-      <div class="field"><span>Options <small class="muted">— mark the correct one</small></span>
+      <div class="field"><span>Answers <small class="muted">· mark the correct one</small></span>
         <div class="option-edits">${options.map(opt).join("")}</div>
-        <button type="button" class="link-btn" data-a="q-option-add">${ICON.plus(14)} Add option</button>
+        <button type="button" class="link-btn" data-a="q-option-add">${ICON.plus(14)} Add answer</button>
       </div>
       <p class="form-error" role="alert"></p>
       <div class="modal-foot">
         <button class="btn btn-ghost" type="button" data-a="close-modal">Cancel</button>
-        <button class="btn btn-primary" type="submit">Save question</button>
+        <button class="btn btn-primary" type="submit">Save</button>
       </div>
     </form>`, { wide: true });
   syncOptionButtons();
 }
+
 function syncOptionButtons() {
   const rows = $$(".option-edit");
   rows.forEach((r, i) => {
@@ -480,7 +470,7 @@ function studentsPage() {
   <section class="panel"><div class="table-wrap"><table class="table">
     <thead><tr><th>Student</th><th class="num">Avg WPM</th><th class="num">Words</th><th class="num">Time</th><th class="num">Books</th><th class="num">Streak</th><th class="num">Quiz</th><th>Last read</th><th>Joined</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="9" class="muted center">No students match "${esc(state.studentSearch)}".</td></tr>`}</tbody></table></div></section>`
-  : emptyView("No students yet", "A student appears here after creating an account with an email you authorized.")}`;
+  : emptyView("No students yet")}`;
 }
 
 /* Sign-up link with the email filled in, to send to the student. */
@@ -502,16 +492,15 @@ function invitePanel(invites) {
     </tr>`).join("");
   return `
   <section class="panel invite-panel">
-    <div class="panel-head"><h3>Authorized emails</h3><span class="muted small">Only these emails can create an account.</span></div>
+    <div class="panel-head"><h3>Authorized emails</h3></div>
     <form class="invite-form" data-form="invite" novalidate>
-      <label class="field"><span>Student email(s) <small class="muted">— one per line, or separated by commas</small></span>
-        <textarea name="emails" rows="3" placeholder="aluno@exemplo.com" required></textarea></label>
-      <label class="field"><span>Student name <small class="muted">— optional, when adding one email</small></span>
+      <label class="field"><span>Emails</span>
+        <textarea name="emails" rows="3" placeholder="student@email.com" required></textarea></label>
+      <label class="field"><span>Name <small class="muted">(optional)</small></span>
         <input name="full_name" maxlength="120"></label>
       <button class="btn btn-primary" type="submit">${ICON.plus(16)} Authorize</button>
       <p class="form-error" role="alert"></p>
     </form>
-    <p class="muted small">Then send the student the sign-up link: <code>${esc(signupLink("").replace(/\?email=$/, ""))}</code>. They choose their own password.</p>
     ${invites.length ? `<div class="table-wrap"><table class="table">
       <thead><tr><th>Email</th><th>Status</th><th>Authorized</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>` : ""}
@@ -598,18 +587,18 @@ document.addEventListener("click", async (e) => {
       else closeModal();
       break;
     case "confirm-yes": case "confirm-no": { const r = confirmDialog.resolve; confirmDialog.resolve = null; r?.(a === "confirm-yes"); break; }
-    case "need-pages": e.preventDefault(); toast("Add at least one page to preview the book."); break;
+    case "need-pages": e.preventDefault(); toast("Add a chapter first."); break;
 
     /* --- book status --- */
     case "publish":
-      if (await act(el, () => api.admin.saveBook(d.book.id, { status: "published" }), "Book published — students can see it now")) reloadBook();
+      if (await act(el, () => api.admin.saveBook(d.book.id, { status: "published" }), "Published")) reloadBook();
       break;
     case "unpublish":
-      if (!(await confirmDialog("Unpublish book?", "Students will no longer see this book in the library. Their progress and statistics are kept.", "Unpublish"))) return;
-      if (await act(null, () => api.admin.saveBook(d.book.id, { status: "draft" }), "Book moved back to draft")) reloadBook();
+      if (!(await confirmDialog("Unpublish this book?", "It will be hidden from students. Their progress is kept.", "Unpublish"))) return;
+      if (await act(null, () => api.admin.saveBook(d.book.id, { status: "draft" }), "Moved to draft")) reloadBook();
       break;
     case "delete-book":
-      if (!(await confirmDialog("Delete this book?", `<b>${esc(d.book.title)}</b>, its ${d.pages.length} pages and its quiz will be deleted permanently. Students' reading history and statistics are kept. This can't be undone.`))) return;
+      if (!(await confirmDialog("Delete this book?", `<b>${esc(d.book.title)}</b> and its chapters and quiz will be deleted. Students' statistics are kept.`))) return;
       if (await act(null, () => api.admin.deleteBook(d.book), "Book deleted")) { state.dirty = false; location.hash = "#/books"; }
       break;
     case "remove-cover":
@@ -617,35 +606,19 @@ document.addEventListener("click", async (e) => {
       break;
 
     /* --- chapters --- */
-    case "chapter-add":
-      if (await act(el, () => api.admin.addChapter(d.book.id, ""), "Chapter added")) reloadBook();
-      break;
+    case "chapter-add": chapterModal(d, null); break;
+    case "chapter-edit": chapterModal(d, d.chapters.find((c) => c.id === id)); break;
     case "chapter-up": case "chapter-down": {
       const ids = d.chapters.map((c) => c.id), i = ids.indexOf(id), j = a === "chapter-up" ? i - 1 : i + 1;
       if (await act(el, () => api.admin.reorderChapters(d.book.id, swap(ids, i, j)))) reloadBook();
       break;
     }
     case "chapter-delete": {
-      const count = d.pages.filter((p) => p.chapter_id === id).length;
-      if (!(await confirmDialog("Delete chapter?", count ? `This chapter and its <b>${count} page${count === 1 ? "" : "s"}</b> will be deleted. Quiz questions placed after those pages move to the end of the book.` : "This empty chapter will be deleted."))) return;
+      const c = d.chapters.find((x) => x.id === id);
+      if (!(await confirmDialog("Delete this chapter?", `<b>${esc(c?.title || "This chapter")}</b> will be deleted.`))) return;
       if (await act(null, () => api.admin.deleteChapter(id), "Chapter deleted")) reloadBook();
       break;
     }
-
-    /* --- pages --- */
-    case "page-add": pageModal(null, el.dataset.chapter); break;
-    case "page-edit": { const p = d.pages.find((x) => x.id === id); if (p) pageModal(p, p.chapter_id); break; }
-    case "page-up": case "page-down": {
-      const p = d.pages.find((x) => x.id === id);
-      const ids = d.pages.filter((x) => x.chapter_id === p.chapter_id).sort((x, y) => x.position - y.position).map((x) => x.id);
-      const i = ids.indexOf(id), j = a === "page-up" ? i - 1 : i + 1;
-      if (await act(el, () => api.admin.reorderPages(p.chapter_id, swap(ids, i, j)))) reloadBook();
-      break;
-    }
-    case "page-delete":
-      if (!(await confirmDialog("Delete page?", "The page will be deleted. Students' past reading of it stays in their statistics."))) return;
-      if (await act(null, () => api.admin.deletePage(id), "Page deleted")) reloadBook();
-      break;
 
     /* --- quiz --- */
     case "q-add": questionModal(null); break;
@@ -662,7 +635,7 @@ document.addEventListener("click", async (e) => {
     case "q-option-add": {
       const wrap = $(".option-edits");
       const i = $$(".option-edit").length;
-      wrap.insertAdjacentHTML("beforeend", `<div class="option-edit"><label class="correct-pick"><input type="radio" name="correct" value="${i}"></label><input class="input" name="option" maxlength="500"><button type="button" class="icon-btn danger" data-a="q-option-remove" aria-label="Remove option">${ICON.close(16)}</button></div>`);
+      wrap.insertAdjacentHTML("beforeend", `<div class="option-edit"><label class="correct-pick"><input type="radio" name="correct" value="${i}"></label><input class="input" name="option" maxlength="500"><button type="button" class="icon-btn danger" data-a="q-option-remove" aria-label="Remove answer">${ICON.close(16)}</button></div>`);
       syncOptionButtons();
       $$(".option-edit input[name=option]").pop().focus();
       break;
@@ -678,14 +651,14 @@ document.addEventListener("click", async (e) => {
     /* --- students --- */
     case "invite-copy": {
       const link = signupLink(el.dataset.email);
-      try { await navigator.clipboard.writeText(link); toast("Sign-up link copied — send it to the student"); }
-      catch { prompt("Copy this link and send it to the student:", link); }
+      try { await navigator.clipboard.writeText(link); toast("Link copied"); }
+      catch { prompt("Sign-up link:", link); }
       break;
     }
     case "invite-remove": {
       const email = el.dataset.email;
-      if (!(await confirmDialog("Remove authorization?", `<b>${esc(email)}</b> will no longer be able to create an account.`, "Remove"))) return;
-      if (await act(null, () => api.admin.removeInvite(email), "Authorization removed")) {
+      if (!(await confirmDialog("Remove this email?", `<b>${esc(email)}</b> won't be able to sign up.`, "Remove"))) return;
+      if (await act(null, () => api.admin.removeInvite(email), "Removed")) {
         state.data.invites = state.data.invites.filter((i) => i.email !== email);
         render(studentsPage());
       }
@@ -738,21 +711,24 @@ document.addEventListener("submit", async (e) => {
     }
     if (kind === "book") {
       const fields = readBookForm(form);
+      const file = form.cover_file?.files?.[0] || null;
       const isNew = state.route[1] === "new";
-      const saved = await api.admin.saveBook(isNew ? null : state.data.book.id, fields);
+      let saved = await api.admin.saveBook(isNew ? null : state.data.book.id, fields);
+      if (file) {
+        try { saved = await api.admin.uploadCover(saved, file); }
+        catch (err) { toast(`Saved, but the cover failed: ${err.message}`, "error"); }
+      }
       state.dirty = false;
-      toast(isNew ? "Book created — now add its pages" : "Details saved");
-      if (isNew) location.hash = `#/books/${saved.id}/pages`;
-      else reloadBook();
+      if (isNew) { toast("Book created"); location.hash = `#/books/${saved.id}/chapters`; }
+      else { toast("Saved"); reloadBook(); }
       return;
     }
-    if (kind === "page") {
-      const content = form.content.value.trim();
-      if (!content) throw new Error("The page can't be empty.");
-      if (form.dataset.id) await api.admin.updatePage(form.dataset.id, { content });
-      else await api.admin.addPage(form.dataset.chapter, content);
+    if (kind === "chapter") {
+      const content = form.content.value;
+      if (!content.trim()) throw new Error("Write the chapter text.");
+      await api.admin.saveChapter(state.data.book.id, form.dataset.id || null, form.title.value.trim(), content);
       closeModal();
-      toast("Page saved");
+      toast("Chapter saved");
       return reloadBook();
     }
     if (kind === "question") {
@@ -760,10 +736,10 @@ document.addEventListener("submit", async (e) => {
       const options = $$("input[name=option]", form).map((i) => i.value.trim());
       const checked = $("input[name=correct]:checked", form);
       if (!prompt) throw new Error("Write the question.");
-      if (options.filter(Boolean).length < 2) throw new Error("Add at least two options.");
-      if (!checked) throw new Error("Mark the correct option.");
+      if (options.filter(Boolean).length < 2) throw new Error("Add at least two answers.");
+      if (!checked) throw new Error("Mark the correct answer.");
       const correctIdx = Number(checked.value);
-      if (!options[correctIdx]) throw new Error("The correct option can't be empty.");
+      if (!options[correctIdx]) throw new Error("The correct answer can't be empty.");
       // drop empty options and re-map the correct index
       const kept = options.map((t, i) => ({ t, i })).filter((x) => x.t);
       const quiz = state.data.quiz || (await api.admin.ensureQuiz(state.data.book.id));
@@ -785,7 +761,7 @@ document.addEventListener("submit", async (e) => {
 
 document.addEventListener("input", (e) => {
   const t = e.target;
-  if (t.dataset.input === "page-text") updatePageCounter();
+  if (t.dataset.input === "chapter-text") updateChapterCounter();
   if (t.dataset.input === "student-search") {
     state.studentSearch = t.value;
     const pos = t.selectionStart;
@@ -799,22 +775,19 @@ document.addEventListener("input", (e) => {
 
 document.addEventListener("change", async (e) => {
   const t = e.target;
-  if (t.dataset.input === "chapter-title") {
-    const title = t.value.trim();
-    await act(null, () => api.admin.renameChapter(t.dataset.id, title), "Chapter renamed");
-    const ch = state.data.chapters.find((c) => c.id === t.dataset.id);
-    if (ch) ch.title = title;
-  }
-  if (t.dataset.input === "page-move" && t.value) {
-    if (await act(t, () => api.admin.updatePage(t.dataset.id, { chapter_id: t.value }), "Page moved")) reloadBook();
-  }
   if (t.dataset.input === "cover" && t.files?.[0]) {
-    const label = t.closest("label");
-    label?.classList.add("is-busy");
-    const ok = await act(null, () => api.admin.uploadCover(state.data.book, t.files[0]), "Cover uploaded");
-    label?.classList.remove("is-busy");
-    t.value = "";  // picking the same file again after an error must fire "change"
-    if (ok) reloadBook();
+    // preview only: the image is uploaded when the form is saved
+    const f = t.files[0];
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size > 5 * 1024 * 1024) {
+      toast("Use a JPG, PNG or WebP image up to 5 MB.", "error");
+      t.value = "";
+      return;
+    }
+    const box = $(".cover-preview");
+    if (box) box.innerHTML = `<div class="cover cover-edit"><img src="${URL.createObjectURL(f)}" alt=""></div>`;
+    const label = t.closest("label")?.querySelector("span");
+    if (label) label.textContent = f.name.length > 22 ? f.name.slice(0, 20) + "…" : f.name;
+    state.dirty = true;
   }
 });
 
@@ -828,7 +801,6 @@ document.addEventListener("keydown", (e) => {
     const form = $("#modal-root form");
     if (form) { e.preventDefault(); form.requestSubmit(); }
   }
-  if (e.key === "Enter" && e.target.dataset?.input === "chapter-title") e.target.blur();
 });
 
 /* ==========================================================================

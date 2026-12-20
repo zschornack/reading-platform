@@ -10,14 +10,13 @@ const tile = (label, value, sub = "") =>
 
 export function statsTiles(s) {
   const t = s.totals, q = s.quiz, st = s.streak;
-  const minutes = Math.round((s.thresholds.streak_min_ms || 120000) / 60000);
   return `<div class="tiles tiles-6">
     ${tile("Average speed", t.avg_wpm ?? "—", "words per minute")}
-    ${tile("Words read", formatNumber(t.words), `${formatNumber(t.pages)} pages`)}
-    ${tile("Reading time", formatDuration(t.active_ms), `${formatNumber(t.reading_days)} reading day${t.reading_days === 1 ? "" : "s"}`)}
-    ${tile("Quiz score", q.avg_score != null ? q.avg_score + "%" : "—", q.attempts ? `${q.correct} of ${q.questions} · ${q.attempts} quiz${q.attempts === 1 ? "" : "zes"}` : "no quizzes yet")}
-    ${tile("Streak", `${st.current} <small>day${st.current === 1 ? "" : "s"}</small>`, `best: ${st.longest} · ${st.read_today ? "today counted ✓" : `read ${minutes} min today to keep it`}`)}
-    ${tile("Books finished", t.books_completed, `${t.books_in_progress} in progress`)}
+    ${tile("Words read", formatNumber(t.words))}
+    ${tile("Reading time", formatDuration(t.active_ms))}
+    ${tile("Quiz score", q.avg_score != null ? q.avg_score + "%" : "—", q.attempts ? `${q.correct} of ${q.questions}` : "")}
+    ${tile("Streak", `${st.current} <small>day${st.current === 1 ? "" : "s"}</small>`, `best: ${st.longest}`)}
+    ${tile("Books finished", t.books_completed)}
   </div>`;
 }
 
@@ -40,7 +39,7 @@ export function activityChart(s) {
     </g>`;
   }).join("");
   return `<section class="panel">
-    <div class="panel-head"><h3>Reading activity</h3><span class="muted small">last 30 days · minutes per day · highlighted days count for the streak</span></div>
+    <div class="panel-head"><h3>Reading activity</h3><span class="muted small">Last 30 days · minutes</span></div>
     <div class="chart-wrap"><svg class="activity" viewBox="0 0 ${W} ${H}" role="img" aria-label="Reading minutes per day for the last 30 days">
       <line x1="0" x2="${W}" y1="${base}" y2="${base}" class="baseline"/>${bars}
     </svg></div>
@@ -79,7 +78,7 @@ export function sessionsTable(s) {
       <td class="num">${formatDuration(x.active_ms)}</td>
       <td class="num">${x.wpm ?? "—"}</td>
     </tr>`).join("");
-  return `<section class="panel"><div class="panel-head"><h3>Reading history</h3><span class="muted small">latest ${s.sessions.length} sessions</span></div>
+  return `<section class="panel"><div class="panel-head"><h3>Reading history</h3></div>
     <div class="table-wrap"><table class="table">
       <thead><tr><th>When</th><th>Book</th><th class="num">Pages</th><th class="num">Words</th><th class="num">Time</th><th class="num">WPM</th></tr></thead>
       <tbody>${rows}</tbody></table></div></section>`;
@@ -111,8 +110,7 @@ export function statsDashboard(s, opts) {
       ${booksTable(s)}
       ${quizTable(s, opts)}
       ${sessionsTable(s)}
-    </div>
-    <p class="muted small method-note">Speed counts only pages read at a natural pace: very fast clicks and long breaks are left out, and time stops while the reader is paused or in the background.</p>`;
+    </div>`;
 }
 
 /* Modal content for a quiz attempt review. */

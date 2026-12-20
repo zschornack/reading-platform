@@ -1,33 +1,36 @@
 /* ==========================================================================
    Reader
    --------------------------------------------------------------------------
-   Walks through a book step by step:
-     chapter intro → pages (with any quick-check question placed after a
-     page) → chapter summary → … → end-of-book questions → book summary.
+   chapter intro → the chapter's text, one sentence at a time → questions
+   placed after the chapter → chapter done → … → end-of-book questions → done.
 
-   Two reading modes (pause menu → Reading mode):
-     Page  (default): the whole page is on screen, Next goes to the next page.
-     Focus (from the pilot): one sentence at a time, the next ones blurred.
+   The whole chapter sits on one track: sentences already read stay readable
+   above, the current one is highlighted, the next ones are blurred. The
+   student advances with Next, Enter/Space/↓, the mouse wheel or a swipe up.
 
-   Reading time is measured in the background (js/lib/wpm.js); nothing on
-   screen shows a clock. Each finished page is sent to record_page_read; the
-   request is queued in localStorage so a lost connection or a closed tab
-   doesn't lose it, and the server ignores duplicates.
+   Reading time is measured per sentence in the background (js/lib/wpm.js).
+   When a chapter's text is finished it is sent to record_page_read through a
+   localStorage queue (survives a lost connection or a closed tab; the server
+   ignores duplicates). Progress inside a chapter is kept in localStorage so a
+   refresh continues on the same sentence.
    ========================================================================== */
 import * as api from "./lib/api.js";
-import { splitParagraphs, splitSentences, countWords } from "./lib/text.js";
+import { splitLines, countWords } from "./lib/text.js";
 import { Stopwatch, PageMeasure, wpmOf } from "./lib/wpm.js";
-import { $, $$, esc, ICON, cover, formatDuration, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab } from "./lib/util.js";
 
 const NEW_SESSION_AFTER_MS = 30 * 60 * 1000;
 const PENDING_KEY = "rp_pending_reads";
-const pref = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
-const savePref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
 
-/* ---------------- Offline-safe queue for page reads ---------------- */
+/* ---------------- Offline-safe queue for finished chapters ---------------- */
 const Pending = {
-  load() { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || "[]"); } catch { return []; } },
-  save(list) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch {} },
+  load() { return store.get(PENDING_KEY, []); },
+  save(list) { store.set(PENDING_KEY, list); },
   add(item) { const l = this.load(); l.push(item); this.save(l); },
   remove(key) { this.save(this.load().filter((x) => x.key !== key)); },
 };
@@ -38,7 +41,6 @@ let flushing = null;
 export function flushPendingReads(userId) {
   if (flushing) return flushing;
   flushing = (async () => {
-    // Re-read the queue after every request: pages finished meanwhile are sent too.
     for (;;) {
       const item = Pending.load().find((x) => x.userId === userId);
       if (!item) return true;
@@ -53,7 +55,7 @@ export function flushPendingReads(userId) {
           return false;
         }
         Pending.remove(item.key);
-        console.warn("Page read dropped", err);
+        console.warn("Reading record dropped", err);
       }
     }
   })().finally(() => (flushing = null));
@@ -71,8 +73,8 @@ export const Reader = {
     this.onExit = onExit;
     this.paused = false;
     this.panel = "main";
-    this.mode = pref("rp_reader_mode", "page");
-    this.fontSize = pref("rp_reader_fs", "m");
+    this.fontSize = store.get("rp_reader_fs", "m");
+    if (typeof this.fontSize !== "string") this.fontSize = "m";
     this.sw = new Stopwatch();
     this.liveKey = null;
     this.measures = new Map();
@@ -81,7 +83,7 @@ export const Reader = {
     this.lastActive = Date.now();
     this.busy = false;
     document.body.classList.add("no-scroll");
-    document.getElementById("app").innerHTML = `<div class="reader">${loadingView("Opening your book…")}</div>`;
+    document.getElementById("app").innerHTML = `<div class="reader">${loadingView("")}</div>`;
 
     try {
       const data = await api.loadBookForReading(bookId, { preview, userId: user.id });
@@ -90,7 +92,7 @@ export const Reader = {
     } catch (err) {
       if (!this.active) return;
       document.getElementById("app").innerHTML = `<div class="reader">${errorView(err.message, "reader-retry")}
-        <p class="center"><a class="link-btn" href="#/library">Back to library</a></p></div>`;
+        <p class="center"><a class="link-btn" href="#/library">Library</a></p></div>`;
       this._retry = () => this.enter(bookId, { preview, user, onExit });
       return;
     }
@@ -110,7 +112,6 @@ export const Reader = {
     this.book = book;
     this.progress = progress;
     this.attemptId = attempt?.id || null;
-    this.attempt = attempt;
     this.reviewOnly = !this.preview && progress?.status === "completed";
 
     const chIndex = Object.fromEntries(chapters.map((c, i) => [c.id, i]));
@@ -120,12 +121,18 @@ export const Reader = {
       .sort((a, b) => chIndex[a.chapter_id] - chIndex[b.chapter_id] || a.position - b.position)
       .forEach((p) => this.chapters[chIndex[p.chapter_id]]?.pages.push(p));
     this.chapters = this.chapters.filter((c) => c.pages.length);
-    this.pages = this.chapters.flatMap((c, ci) => c.pages.map((p) => Object.assign(p, { ci })));
-    this.pages.forEach((p, i) => {
-      p.n = i + 1;
-      p.paragraphs = splitParagraphs(p.content);
-      p.sentences = splitSentences(p.content);
+    this.chapters.forEach((ch, ci) => {
+      ch.lines = [];
+      ch.pages.forEach((p) => {
+        p.ci = ci;
+        p.lines = splitLines(p.content);
+        p.lines.forEach((l, si) => {
+          l.words = countWords(l.text);
+          ch.lines.push(Object.assign(l, { page: p, si, gi: ch.lines.length, newPara: l.newPara || (si === 0 && ch.lines.length > 0) }));
+        });
+      });
     });
+    this.pages = this.chapters.flatMap((c) => c.pages);
 
     const pageIds = new Set(this.pages.map((p) => p.id));
     this.questionsByPage = new Map();
@@ -141,9 +148,10 @@ export const Reader = {
     this.answers = new Map(answers.map((a) => [a.question_id, a]));
 
     if (!this.pages.length) {
-      document.getElementById("app").innerHTML = `<div class="reader">${errorView("This book has no pages yet.", "reader-exit")}</div>`;
+      document.getElementById("app").innerHTML = `<div class="reader">${errorView("This book has no chapters yet.", "reader-exit")}</div>`;
       return;
     }
+    this.restorePartial();
     this.buildSteps();
     this.pos = this.reviewOnly ? this.steps.length - 1 : this.resumePos();
     this.renderShell();
@@ -156,8 +164,7 @@ export const Reader = {
     this.chapters.forEach((ch, ci) => {
       steps.push({ type: "intro", ci });
       ch.pages.forEach((p) => {
-        if (this.mode === "focus") p.sentences.forEach((_, si) => steps.push({ type: "unit", ci, page: p, si }));
-        else steps.push({ type: "unit", ci, page: p, si: null });
+        p.lines.forEach((line, si) => steps.push({ type: "unit", ci, page: p, si, gi: line.gi }));
         if (!this.reviewOnly) (this.questionsByPage.get(p.id) || []).forEach((q) => steps.push({ type: "question", ci, q }));
       });
       steps.push({ type: "chapterEnd", ci });
@@ -168,11 +175,11 @@ export const Reader = {
   },
 
   isDone(s) {
-    if (s.type === "unit") return this.reads.has(s.page.id) || (s.si !== null && s.si < (this.unitsDone.get(s.page.id) || 0));
+    if (s.type === "unit") return this.reads.has(s.page.id) || s.si < (this.unitsDone.get(s.page.id) || 0);
     if (s.type === "question") return this.answers.has(s.q.id);
     return true;
   },
-  /* First step the student hasn't completed (pages unread, questions unanswered). */
+  /* First step not done yet (sentence not read, question not answered). */
   frontier() {
     if (this.reviewOnly) return this.steps.length - 1;
     const i = this.steps.findIndex((s) => (s.type === "unit" || s.type === "question") && !this.isDone(s));
@@ -185,10 +192,30 @@ export const Reader = {
   get step() { return this.steps[this.pos]; },
 
   /* ---------------- Measurement ---------------- */
-  unitKey(s) { return s.type === "unit" ? `${s.page.id}:${s.si ?? "p"}` : null; },
+  partialKey() { return `rp_partial:${this.user.id}:${this.book.id}:${this.progress?.pass_no || 1}`; },
+  savePartial(page) {
+    if (this.preview || this.reviewOnly) return;
+    const m = this.measures.get(page.id);
+    store.set(this.partialKey(), {
+      pageId: page.id, done: this.unitsDone.get(page.id) || 0,
+      activeMs: m?.activeMs || 0, measuredWords: m?.measuredWords || 0, measuredMs: m?.measuredMs || 0,
+    });
+  },
+  restorePartial() {
+    if (this.preview || this.reviewOnly) return;
+    const p = store.get(this.partialKey());
+    const page = p && this.pages.find((x) => x.id === p.pageId);
+    if (!page || this.reads.has(page.id) || !(p.done > 0) || p.done >= page.lines.length) return;
+    const m = new PageMeasure(page.word_count);
+    Object.assign(m, { activeMs: p.activeMs, measuredWords: p.measuredWords, measuredMs: p.measuredMs });
+    this.measures.set(page.id, m);
+    this.unitsDone.set(page.id, p.done);
+  },
+
+  unitKey(s) { return s.type === "unit" ? `${s.page.id}:${s.si}` : null; },
   isLive(s) {
     if (this.preview || this.reviewOnly || s.type !== "unit" || this.reads.has(s.page.id)) return false;
-    return s.si === null || s.si === (this.unitsDone.get(s.page.id) || 0);
+    return s.si === (this.unitsDone.get(s.page.id) || 0);
   },
   syncClock() {
     const s = this.step;
@@ -209,16 +236,16 @@ export const Reader = {
     this.liveKey = null;
     if (!this.measures.has(page.id)) this.measures.set(page.id, new PageMeasure(page.word_count));
     const m = this.measures.get(page.id);
-    const words = s.si === null ? page.word_count : countWords(page.sentences[s.si]);
-    m.addUnit(words, ms);
+    m.addUnit(page.lines[s.si].words, ms);
     const done = (this.unitsDone.get(page.id) || 0) + 1;
     this.unitsDone.set(page.id, done);
-    if (s.si === null || done >= page.sentences.length) this.finishPage(page, m);
+    if (done >= page.lines.length) this.finishPage(page, m);
+    else this.savePartial(page);
   },
   finishPage(page, m) {
     const r = m.result();
     this.measures.delete(page.id);
-    // optimistic local copy (replaced by the server's values when it answers)
+    store.del(this.partialKey());
     this.reads.set(page.id, { page_id: page.id, words: page.word_count, active_ms: r.active_ms, measured_words: r.valid ? r.measured_words : 0, measured_ms: r.valid ? r.measured_ms : 0, is_valid: r.valid });
     if (Date.now() - this.lastActive > NEW_SESSION_AFTER_MS) this.sessionId = crypto.randomUUID();
     this.lastActive = Date.now();
@@ -270,26 +297,17 @@ export const Reader = {
   },
   canGoBack() { return this.steps.slice(0, this.pos).some((s) => s.type === "unit"); },
 
+  /* Wheel and swipe move one sentence (only while reading, not on questions). */
+  scrollMove(dir) {
+    const s = this.step;
+    if (!s || this.paused || this.busy) return;
+    if (dir > 0 && (s.type === "unit" || s.type === "intro")) this.primary();
+    if (dir < 0 && s.type === "unit") this.back();
+  },
+
   exit() {
     this.leave();
     this.onExit?.();
-  },
-
-  setMode(mode) {
-    if (mode === this.mode) return;
-    const page = this.step.page || null;
-    // a half-measured page restarts in the new mode
-    if (page && !this.reads.has(page.id)) { this.measures.delete(page.id); this.unitsDone.delete(page.id); }
-    this.sw.stop(); this.sw.reset(); this.liveKey = null;
-    const cur = this.step;
-    this.mode = mode;
-    savePref("rp_reader_mode", mode);
-    this.buildSteps();
-    let idx = page ? this.steps.findIndex((s) => s.type === "unit" && s.page.id === page.id) : -1;
-    if (idx < 0) idx = this.steps.findIndex((s) => s.type === cur.type && s.ci === cur.ci && (s.q?.id ?? null) === (cur.q?.id ?? null));
-    this.pos = Math.max(0, Math.min(idx < 0 ? this.resumePos() : idx, this.frontier()));
-    this.$track = null;
-    this.enterStep();
   },
 
   jumpToChapter(ci) {
@@ -356,20 +374,18 @@ export const Reader = {
     this.completing = true;
     try {
       const empty = await flushPendingReads(this.user.id);
-      if (!empty) throw new Error("Some pages are still being saved. Check your connection.");
+      if (!empty) throw new Error("Couldn't save yet. Check your connection.");
       const r = await api.completeBook(this.book.id);
-      if (!r.completed) throw new Error(`${r.pages_missing} page(s) were not saved. Go back and read them again.`);
+      if (!r.completed) throw new Error("Some chapters weren't saved. Read them again to finish the book.");
       if (this.attemptId) await api.finishQuizAttempt(this.attemptId).catch(() => {});
       if (this.progress) this.progress.status = "completed";
       else this.progress = { status: "completed", pass_no: 1 };
       this.reviewOnly = true;
-      const el = $(".save-state", this.$stage);
-      if (el) el.textContent = "Saved to your stats ✓";
       this.renderBottom();
     } catch (err) {
       toast(err.message, "error");
       const el = $(".save-state", this.$stage);
-      if (el) el.innerHTML = `<button class="link-btn" data-r="retry-complete">${ICON.refresh(16)} Try saving again</button>`;
+      if (el) el.innerHTML = `<button class="link-btn" data-r="retry-complete">${ICON.refresh(16)} Try again</button>`;
     } finally {
       this.completing = false;
     }
@@ -403,7 +419,6 @@ export const Reader = {
     this.paused = false;
     $(".pause", this.$root)?.remove();
     this.syncClock();
-    // focus goes back to the reader's main button, so Enter keeps meaning "Next"
     if (wasOpen) $("#bottom [data-r=primary]", this.$root)?.focus({ preventScroll: true });
   },
 
@@ -412,17 +427,15 @@ export const Reader = {
     const b = this.book;
     document.getElementById("app").innerHTML = `
     <div class="reader fs-${this.fontSize}">
-      ${this.preview ? `<div class="preview-banner">${ICON.eye(16)} Preview — nothing is saved${this.book.status === "draft" ? " · this book is a draft" : ""}</div>` : ""}
+      ${this.preview ? `<div class="preview-banner">${ICON.eye(16)} Preview</div>` : ""}
       <div class="reader-top">
-        <div class="rt-left">
-          <button class="square-btn" data-r="pause" aria-label="Pause and open menu">${ICON.pause(22)}</button>
-          <div class="rt-progress"><span class="rt-progress-label">Page</span><span class="rt-progress-value" id="rt-page">—</span></div>
-        </div>
-        <button class="rt-right" data-r="pause" aria-label="Open menu">
+        <button class="square-btn" data-r="pause" aria-label="Menu">${ICON.pause(22)}</button>
+        <button class="rt-right" data-r="pause" aria-label="Menu">
           <div class="rt-text"><strong>${esc(b.title)}</strong><small id="rt-chapter"></small></div>
           ${cover(b, "cover-mini")}
         </button>
       </div>
+      <div class="rt-bar" aria-hidden="true"><i id="rt-bar"></i></div>
       <div class="reader-stage" id="stage"></div>
       <div class="reader-bottom" id="bottom"></div>
     </div>`;
@@ -433,53 +446,61 @@ export const Reader = {
   },
 
   currentChapterIndex() {
-    const s = this.step;
-    return s.ci ?? this.chapters.length - 1;
+    return this.step.ci ?? this.chapters.length - 1;
   },
+  chapterTitle(ci) { return this.chapters[ci].title || `Chapter ${ci + 1}`; },
 
   renderTop() {
-    const ci = this.currentChapterIndex();
-    const ch = this.chapters[ci];
-    $("#rt-chapter").textContent = `${ci + 1}. ${ch.title || `Chapter ${ci + 1}`}`;
     const s = this.step;
-    let pageN = s.page?.n;
-    if (!pageN) {
-      for (let i = this.pos; i >= 0; i--) if (this.steps[i].page) { pageN = this.steps[i].page.n; break; }
-    }
-    $("#rt-page").textContent = `${pageN || 1} / ${this.pages.length}`;
+    const ci = this.currentChapterIndex();
+    $("#rt-chapter").textContent = `${ci + 1}. ${this.chapterTitle(ci)}`;
+    const lines = this.chapters[ci].lines.length;
+    const pct = s.type === "unit" ? (s.gi + 1) / lines : s.type === "intro" ? 0 : 1;
+    $("#rt-bar").style.width = `${Math.round(pct * 100)}%`;
   },
 
   renderStage() {
     const s = this.step;
-    if (s.type === "unit") return s.si === null ? this.renderPage(s) : this.renderSentences(s);
+    if (s.type === "unit") return this.renderTrack(s);
     this.$track = null;
     let html = "";
     if (s.type === "intro") {
-      const ch = this.chapters[s.ci];
       html = `<div class="center-view intro">
-        ${cover(this.book, "cover-intro")}
         <p class="intro-num">Chapter ${s.ci + 1}</p>
-        <h1 class="intro-title">${esc(ch.title || `Chapter ${s.ci + 1}`)}</h1>
+        <h1 class="intro-title">${esc(this.chapterTitle(s.ci))}</h1>
       </div>`;
     } else if (s.type === "question") {
       const q = s.q, a = this.answers.get(q.id);
-      html = `<div class="center-view quiz">
-        <p class="quiz-label">Quick check</p>
+      this.$stage.innerHTML = `<div class="center-view quiz">
         <h2 class="quiz-q" id="quiz-q">${esc(q.prompt)}</h2>
         <div class="options" role="radiogroup" aria-labelledby="quiz-q">
           ${q.options.map((o, i) => `<button class="option" data-r="option" data-i="${i}" role="radio" aria-checked="false"><span class="key">${i + 1}</span><span>${esc(o.text)}</span></button>`).join("")}
         </div>
       </div>`;
-      this.$stage.innerHTML = html;
       if (a) { this.checked = true; this.paintAnswer(q, a); }
       return;
     } else if (s.type === "chapterEnd") {
       const ch = this.chapters[s.ci];
-      const qs = ch.pages.flatMap((p) => this.questionsByPage.get(p.id) || []);
-      html = this.summary(cover(this.book, "cover-intro pop"), `Chapter ${s.ci + 1} complete!`, ch.title, this.totalsFor(ch.pages), this.quizScore(qs));
+      const t = this.totalsFor(ch.pages);
+      html = `<div class="center-view summary">
+        <div class="done-badge pop">${ICON.check(40)}</div>
+        <h1 class="summary-title">Chapter ${s.ci + 1} complete</h1>
+        <p class="muted">${esc(this.chapterTitle(s.ci))}</p>
+        ${t.wpm ? `<p class="summary-stat"><b>${t.wpm}</b> words per minute</p>` : ""}
+      </div>`;
     } else if (s.type === "bookEnd") {
-      const first = this.user?.full_name?.split(" ")[0] || "reader";
-      html = this.summary(`<div class="done-badge pop">${ICON.check(44)}</div>`, `You finished ${esc(this.book.title)}!`, `Great job, ${first}!`, this.totalsFor(this.pages), this.quizScore(this.questions), true);
+      const t = this.totalsFor(this.pages);
+      const qs = this.questions;
+      const right = qs.filter((q) => this.answers.get(q.id)?.is_correct).length;
+      html = `<div class="center-view summary">
+        <div class="done-badge pop">${ICON.check(44)}</div>
+        <h1 class="summary-title">You finished ${esc(this.book.title)}</h1>
+        <div class="summary-tiles">
+          ${t.wpm ? `<div class="tile"><span class="tile-value">${t.wpm}</span><span class="tile-sub">words per minute</span></div>` : ""}
+          ${qs.length ? `<div class="tile"><span class="tile-value">${right}/${qs.length}</span><span class="tile-sub">correct answers</span></div>` : ""}
+        </div>
+        ${!this.preview && !this.reviewOnly ? `<p class="muted small save-state" aria-live="polite"></p>` : ""}
+      </div>`;
     }
     this.$stage.innerHTML = html;
   },
@@ -494,51 +515,22 @@ export const Reader = {
     });
     return { words, ms, wpm: wpmOf(mw, mms) };
   },
-  quizScore(qs) {
-    if (!qs.length) return "—";
-    return `${qs.filter((q) => this.answers.get(q.id)?.is_correct).length}/${qs.length}`;
-  },
 
-  summary(icon, title, sub, t, quiz, isBookEnd = false) {
-    const note = this.preview ? `<p class="muted small">Preview: these numbers are not saved.</p>`
-      : isBookEnd && !this.reviewOnly ? `<p class="muted small save-state">Saving…</p>` : "";
-    return `<div class="center-view summary">
-      ${icon}
-      <h1 class="summary-title">${title}</h1>
-      <p class="muted">${esc(sub)}</p>
-      <div class="summary-tiles">
-        <div class="tile"><span class="tile-label">Speed</span><span class="tile-value">${t.wpm ?? "—"}</span><span class="tile-sub">WPM</span></div>
-        <div class="tile"><span class="tile-label">Words</span><span class="tile-value">${t.words}</span></div>
-        <div class="tile"><span class="tile-label">Time</span><span class="tile-value">${formatDuration(t.ms)}</span></div>
-        <div class="tile"><span class="tile-label">Quiz</span><span class="tile-value">${quiz}</span></div>
-      </div>
-      ${note}
-    </div>`;
-  },
-
-  renderPage(s) {
-    this.$track = null;
-    this.$stage.innerHTML = `<div class="page-view" tabindex="-1">
-      <article class="page-text" aria-label="Page ${s.page.n}">
-        ${s.page.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}
-      </article>
-    </div>`;
-    $(".page-view", this.$stage).scrollTop = 0;
-  },
-
-  /* Focus mode (pilot): read sentences above, current one highlighted,
-     the next two blurred below. The track slides to keep the current one centred. */
-  renderSentences(s) {
-    const page = s.page;
-    if (!this.$track || this.$track.dataset.page !== page.id) {
-      this.$stage.innerHTML = `<div class="track" data-page="${page.id}">
-        ${page.sentences.map((t, i) => `<p class="sentence" data-i="${i}">${esc(t)}</p>`).join("")}
+  /* The chapter on one track: read lines above, current highlighted, next blurred. */
+  renderTrack(s) {
+    const ch = this.chapters[s.ci];
+    if (!this.$track || this.$track.dataset.ch !== String(s.ci)) {
+      this.$stage.innerHTML = `<div class="track" data-ch="${s.ci}">
+        ${ch.lines.map((l) => `<p class="sentence${l.newPara ? " new-para" : ""}">${esc(l.text)}</p>`).join("")}
       </div>`;
       this.$track = $(".track", this.$stage);
       this.$track.classList.add("no-anim");
     }
     $$(".sentence", this.$track).forEach((el, i) => {
-      el.className = "sentence " + (i < s.si ? "read" : i === s.si ? "current" : i <= s.si + 2 ? "upcoming" : "hidden");
+      const d = i - s.gi;
+      el.className = `sentence${ch.lines[i].newPara ? " new-para" : ""} ` +
+        (d < 0 ? "read" : d === 0 ? "current" : d <= 3 ? `upcoming up-${d}` : "hidden");
+      if (d === 0) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current");
     });
     this.centerTrack();
   },
@@ -547,7 +539,7 @@ export const Reader = {
     if (!this.$track) return;
     const cur = $(".sentence.current", this.$track);
     if (!cur) return;
-    const y = this.$stage.clientHeight / 2 - (cur.offsetTop + cur.offsetHeight / 2);
+    const y = this.$stage.clientHeight * 0.45 - (cur.offsetTop + cur.offsetHeight / 2);
     this.$track.style.transform = `translate(-50%, ${y}px)`;
     if (this.$track.classList.contains("no-anim")) {
       void this.$track.offsetWidth;
@@ -560,7 +552,7 @@ export const Reader = {
     const bar = this.$bottom;
     bar.className = "reader-bottom";
     const back = (enabled) =>
-      `<button class="square-btn back-btn" data-r="back" ${enabled ? "" : "disabled"} aria-label="Previous page">${ICON.left(22)}</button>`;
+      `<button class="square-btn back-btn" data-r="back" ${enabled ? "" : "disabled"} aria-label="Previous">${ICON.left(22)}</button>`;
     const next = (label, cls = "btn-primary", disabled = false) =>
       `<button class="btn ${cls} next-btn" data-r="primary" ${disabled ? "disabled" : ""}><span>${label}</span>${ICON.right(22)}</button>`;
 
@@ -572,7 +564,7 @@ export const Reader = {
       bar.innerHTML = `<div class="bottom-inner feedback">
         <div class="fb-text" role="status">
           <strong>${ok ? "Correct!" : "Not quite"}</strong>
-          <span>${ok ? "Great reading!" : right ? `Answer: ${esc(right.text)}` : ""}</span>
+          ${!ok && right ? `<span>Answer: ${esc(right.text)}</span>` : ""}
         </div>
         ${next("Continue", ok ? "btn-success" : "btn-danger")}
       </div>`;
@@ -581,16 +573,12 @@ export const Reader = {
 
     let html;
     const canBack = this.canGoBack();
-    if (s.type === "unit") {
-      const lastUnitOfPage = s.si === null || s.si === s.page.sentences.length - 1;
-      html = back(canBack) + next(lastUnitOfPage ? "Next page" : "Next");
-    } else if (s.type === "intro") html = back(canBack) + next("Start");
+    if (s.type === "unit" || s.type === "intro" || s.type === "chapterEnd") html = back(canBack) + next("Next");
     else if (s.type === "question") html = back(false) + next(this.busy ? "Checking…" : "Check", "btn-primary", this.selected === null || this.busy);
-    else if (s.type === "chapterEnd") html = back(canBack) + next("Continue");
     else {
       const again = !this.preview && this.reviewOnly
         ? `<button class="btn btn-ghost" data-r="read-again">${ICON.refresh(20)} Read again</button>` : "";
-      html = again + next(this.preview ? "Close preview" : "Back to library");
+      html = again + next(this.preview ? "Close" : "Library");
     }
     bar.innerHTML = `<div class="bottom-inner">${html}</div>`;
   },
@@ -624,31 +612,16 @@ export const Reader = {
             const done = ch.pages.every((p) => this.reads.has(p.id));
             return `<button class="chapter-row ${i === ci ? "current" : ""}" data-r="chapter" data-ci="${i}" ${unlocked ? "" : "disabled"}>
               <span class="ch-icon">${i + 1}</span>
-              <span class="ch-text"><small>Chapter ${i + 1}</small>${esc(ch.title || `Chapter ${i + 1}`)}</span>
+              <span class="ch-text">${esc(this.chapterTitle(i))}</span>
               <span class="ch-state">${done ? ICON.check(16) : unlocked ? "" : ICON.lock(16)}</span>
             </button>`;
           }).join("")}
-        </div>`;
-    } else if (this.panel === "shortcuts") {
-      const row = (k, d) => `<div class="sc-row"><span>${k}</span><span>${d}</span></div>`;
-      left = `
-        <button class="pm-item" data-r="panel" data-panel="main">${ICON.left(20)}<span>Back</span></button>
-        <div class="shortcuts">
-          ${row("<kbd>Enter</kbd> <kbd>Space</kbd> <kbd>→</kbd>", "Next / Check / Continue")}
-          ${row("<kbd>←</kbd>", "Previous page")}
-          ${row("<kbd>1</kbd>–<kbd>6</kbd>", "Pick a quiz answer")}
-          ${row("<kbd>Esc</kbd> <kbd>P</kbd>", "Pause / resume")}
         </div>`;
     } else if (this.panel === "display") {
       const opt = (r, val, label, on, name = "") => `<button class="seg ${on ? "on" : ""}" data-r="${r}" data-v="${val}" aria-pressed="${on}" ${name ? `aria-label="${name}"` : ""}>${label}</button>`;
       left = `
         <button class="pm-item" data-r="panel" data-panel="main">${ICON.left(20)}<span>Back</span></button>
         <div class="display-panel">
-          <p class="pm-label">Reading mode</p>
-          <div class="segmented" role="group" aria-label="Reading mode">
-            ${opt("mode", "page", `${ICON.page(16)} Whole page`, this.mode === "page")}
-            ${opt("mode", "focus", `${ICON.focus(16)} One sentence`, this.mode === "focus")}
-          </div>
           <p class="pm-label">Text size</p>
           <div class="segmented" role="group" aria-label="Text size">
             ${opt("fs", "s", "A", this.fontSize === "s", "Small text")}
@@ -657,8 +630,8 @@ export const Reader = {
           </div>
           <p class="pm-label">Theme</p>
           <div class="segmented" role="group" aria-label="Theme">
-            ${opt("theme", "light", `${ICON.sun(16)} Day`, !dark)}
-            ${opt("theme", "dark", `${ICON.moon(16)} Night`, dark)}
+            ${opt("theme", "light", `${ICON.sun(16)} Light`, !dark)}
+            ${opt("theme", "dark", `${ICON.moon(16)} Dark`, dark)}
           </div>
         </div>`;
     } else {
@@ -667,28 +640,26 @@ export const Reader = {
         <div class="pm-list">
           <button class="pm-item" data-r="panel" data-panel="chapters"><span class="pm-ic">${ICON.bookmark(18)}</span><span>Chapters</span></button>
           <button class="pm-item" data-r="panel" data-panel="display"><span class="pm-ic">${ICON.text(18)}</span><span>Display</span></button>
-          <button class="pm-item" data-r="library"><span class="pm-ic">${ICON.library(18)}</span><span>${this.preview ? "Close preview" : "To Library"}</span></button>
-        </div>
-        <button class="pm-item pm-bottom" data-r="panel" data-panel="shortcuts"><span class="pm-ic">${ICON.keyboard(18)}</span><span>Shortcuts</span></button>`;
+          <button class="pm-item" data-r="library"><span class="pm-ic">${ICON.library(18)}</span><span>${this.preview ? "Close preview" : "Library"}</span></button>
+        </div>`;
     }
 
     const el = document.createElement("div");
     el.className = "pause";
     el.setAttribute("role", "dialog");
-    el.setAttribute("aria-label", "Reading paused");
+    el.setAttribute("aria-label", "Paused");
     el.setAttribute("aria-modal", "true");
     el.innerHTML = `
       <div class="pm-left">${left}</div>
       <div class="pm-cover">${cover(b, "cover-tilt")}</div>
       <div class="pm-right">
-        <div class="rt-text"><strong>${esc(b.title)}</strong><small>${ci + 1}. ${esc(this.chapters[ci].title || `Chapter ${ci + 1}`)}</small></div>
-        <svg class="ring" width="40" height="40" viewBox="0 0 40 40"><title>${Math.round(pct * 100)}% read</title>
+        <div class="rt-text"><strong>${esc(b.title)}</strong><small>${ci + 1}. ${esc(this.chapterTitle(ci))}</small></div>
+        <svg class="ring" width="40" height="40" viewBox="0 0 40 40"><title>${Math.round(pct * 100)}%</title>
           <circle cx="20" cy="20" r="15" class="ring-bg"/>
           <circle cx="20" cy="20" r="15" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
         </svg>
       </div>`;
     this.$root.appendChild(el);
-    // keyboard users land on the first control of the panel they opened
     $(this.panel === "main" ? "[data-r=resume]" : this.panel === "display" ? ".seg.on" : "[data-r=panel]", el)?.focus({ preventScroll: true });
   },
 };
@@ -712,9 +683,8 @@ document.addEventListener("click", (e) => {
     case "option": Reader.selectOption(Number(el.dataset.i)); break;
     case "panel": Reader.panel = el.dataset.panel; Reader.renderPause(); break;
     case "chapter": Reader.jumpToChapter(Number(el.dataset.ci)); break;
-    case "mode": Reader.resume(); Reader.setMode(el.dataset.v); Reader.pause(); Reader.panel = "display"; Reader.renderPause(); break;
     case "fs":
-      Reader.fontSize = el.dataset.v; savePref("rp_reader_fs", el.dataset.v);
+      Reader.fontSize = el.dataset.v; store.set("rp_reader_fs", el.dataset.v);
       Reader.$root.className = `reader fs-${el.dataset.v}`; Reader.centerTrack(); Reader.renderPause(); break;
     case "theme": setTheme(el.dataset.v); Reader.renderPause(); break;
     case "library": Reader.exit(); break;
@@ -733,15 +703,47 @@ document.addEventListener("keydown", (e) => {
     } else trapTab(e, $(".pause", Reader.$root));
     return;
   }
-  // Enter/Space on a focused button (Back, an answer, Read again…) activate
-  // that button, as everywhere else; they mean "Next" only when nothing is focused.
+  // Enter/Space on a focused button activate that button; otherwise they mean "Next".
   const onControl = isNativeControl(e.target) && !e.target.closest("[data-r=primary], .option.selected");
   if (k === "Escape" || k === "p" || k === "P") { e.preventDefault(); Reader.pause(); }
   else if ((k === "Enter" || k === " ") && onControl) return;
-  else if (k === "Enter" || k === " " || k === "ArrowRight") { e.preventDefault(); document.activeElement?.blur(); Reader.primary(); }
-  else if (k === "ArrowLeft") { e.preventDefault(); Reader.back(); }
+  else if (k === "Enter" || k === " " || k === "ArrowRight" || k === "ArrowDown" || k === "PageDown") {
+    e.preventDefault(); document.activeElement?.blur(); Reader.primary();
+  } else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp") { e.preventDefault(); Reader.back(); }
   else if (/^[1-9]$/.test(k)) Reader.selectOption(Number(k) - 1);
 });
+
+/* Mouse wheel / trackpad: one sentence per gesture. */
+let wheelAcc = 0, wheelLock = 0;
+document.addEventListener("wheel", (e) => {
+  if (!Reader.active || !Reader.book || Reader.paused || !e.target.closest?.(".reader-stage")) return;
+  if (e.target.closest(".center-view.quiz, .center-view.summary")) return;
+  e.preventDefault();
+  const now = performance.now();
+  if (now < wheelLock) return;
+  wheelAcc += e.deltaY;
+  if (Math.abs(wheelAcc) >= 40) {
+    Reader.scrollMove(Math.sign(wheelAcc));
+    wheelAcc = 0;
+    wheelLock = now + 350;
+  }
+}, { passive: false });
+
+/* Touch: swipe up = next sentence, swipe down = previous. */
+let touchY = null;
+document.addEventListener("touchstart", (e) => {
+  const reading = Reader.active && Reader.book && !Reader.paused && ["unit", "intro"].includes(Reader.step?.type);
+  touchY = reading && e.target.closest?.(".reader-stage") ? e.touches[0].clientY : null;
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+  if (touchY !== null && Reader.active) e.preventDefault();
+}, { passive: false });
+document.addEventListener("touchend", (e) => {
+  if (touchY === null || !Reader.active) return;
+  const dy = touchY - e.changedTouches[0].clientY;
+  touchY = null;
+  if (Math.abs(dy) >= 40) Reader.scrollMove(dy > 0 ? 1 : -1);
+}, { passive: true });
 
 /* The clock must not run while the student is elsewhere. */
 document.addEventListener("visibilitychange", () => {

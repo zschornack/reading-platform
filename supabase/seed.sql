@@ -75,3 +75,22 @@ begin
   update public.books set status = 'published' where id = v_book;
   update public.quizzes set status = 'published' where id = v_quiz;
 end $$;
+
+-- With migration 0006 applied, each chapter is one block of text: merge the
+-- pages above into one per chapter (same steps as 0006).
+do $$
+declare c record; v_first uuid;
+begin
+  if to_regprocedure('public.admin_save_chapter(uuid,uuid,text,text)') is null then return; end if;
+  for c in select p.chapter_id from public.pages p join public.books b on b.id = p.book_id
+            where b.title = 'Snow White' group by p.chapter_id having count(*) > 1 loop
+    select id into v_first from public.pages where chapter_id = c.chapter_id order by position, created_at limit 1;
+    update public.quiz_questions set page_id = v_first
+     where page_id in (select id from public.pages where chapter_id = c.chapter_id and id <> v_first);
+    update public.pages
+       set content = (select string_agg(btrim(content), E'\n\n' order by position, created_at)
+                        from public.pages where chapter_id = c.chapter_id)
+     where id = v_first;
+    delete from public.pages where chapter_id = c.chapter_id and id <> v_first;
+  end loop;
+end $$;

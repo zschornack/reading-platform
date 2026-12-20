@@ -240,6 +240,8 @@ export const admin = {
     return updated;
   },
 
+  saveChapter: (bookId, chapterId, title, content) =>
+    rpc("admin_save_chapter", { p_book_id: bookId, p_chapter_id: chapterId, p_title: title, p_content: content }),
   addChapter: async (bookId, title) => unwrap(await supabase.from("chapters").insert({ book_id: bookId, title }).select().single()),
   renameChapter: async (id, title) => unwrap(await supabase.from("chapters").update({ title }).eq("id", id)),
   deleteChapter: async (id) => unwrap(await supabase.from("chapters").delete().eq("id", id)),

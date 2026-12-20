@@ -23,17 +23,14 @@ identical copy, used only for live feedback in the admin page editor.
 
 ## 2. Time
 
-A **unit** is whatever is on screen between two presses of **Next**:
-
-| Reading mode | Unit |
-|---|---|
-| Whole page (default) | the page |
-| One sentence (Focus mode) | one sentence of the page |
+A **unit** is one sentence: the reader shows a chapter one sentence at a time and
+the student advances with **Next**, Enter/Space/↓, the mouse wheel or a swipe up.
+Sentences already read stay readable above; the following ones are blurred.
 
 A hidden stopwatch runs for the current unit **only while**:
 
 * that unit is on screen, and it is the first time the student reaches it
-  (going **Back** to re-read never adds time, and an earlier page is never timed again);
+  (going **Back** to re-read never adds time, and an earlier chapter is never timed again);
 * the browser tab is visible and the window has focus;
 * the pause menu is closed.
 
@@ -51,12 +48,14 @@ When the student presses Next, the unit's time is classified:
 | **idle** | slower than 15 WPM, never before 30 s (the student walked away) | the unit's words at 60 WPM | no |
 
 Constants: `RULES` in `js/lib/wpm.js` (`MIN_WPM`, `MAX_WPM`, `MIN_UNIT_MS`,
-`IDLE_FLOOR_MS`, `IDLE_CREDIT_WPM`). In Focus mode, one idle or skipped sentence
-removes only that sentence from the measurement, not the whole page.
+`IDLE_FLOOR_MS`, `IDLE_CREDIT_WPM`). One idle or skipped sentence removes only that
+sentence from the measurement, not the whole chapter.
 
-## 4. Per page
+## 4. Per chapter
 
-When the last unit of a page is done, the browser sends `record_page_read` with:
+Each chapter's text is stored as one row of `pages` (migration 0006), so the
+database functions below still say "page". When the last sentence of a chapter is
+done, the browser sends `record_page_read` with:
 
 * `active_ms` — total reading time credited for the page;
 * `measured_words` / `measured_ms` — words and time of the **ok** units only.
@@ -87,12 +86,12 @@ All statistics are computed from `page_reads` by `get_student_stats()`:
 
 ## 6. Interrupted sessions
 
-* Each finished page is saved immediately, so closing the tab loses only the page
-  being read at that moment. That page is not stored, because a half-read page
-  can't give a correct speed.
+* Each finished chapter is saved immediately. Inside a chapter, the sentences
+  already read and their measurements are kept in `localStorage`, so a refresh or a
+  closed tab continues on the same sentence.
 * Saves go through a small queue in `localStorage`. If the connection drops, they
   are retried (and resent on the next visit). The server ignores duplicates.
-* Refreshing resumes at the first page that hasn't been read in the current pass.
+* Refreshing resumes at the first sentence that hasn't been read in the current pass.
 
 ## 7. Reading again
 
