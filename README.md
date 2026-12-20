@@ -47,9 +47,11 @@ docs/WPM.md           how reading speed, sessions and streaks are calculated
    8. `supabase/migrations/0008_invite_roles.sql` (invite teachers as well as students)
    9. `supabase/migrations/0009_long_chapters.sql` (a long chapter keeps its full reading
       time; the old 1-hour ceiling per record was meant for a single page)
-   10. `supabase/migrations/0010_streak_chapters.sql` (a chapter really read also keeps
-      the streak)
-   11. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+   10. `supabase/migrations/0010_streak_chapters.sql` (superseded by 0011, still run it
+      in order)
+   11. `supabase/migrations/0011_streak_quiz.sql` (streak: read a chapter and get most
+      of its questions right)
+   12. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
       book. You can delete it later from the admin dashboard.
 
    Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)
@@ -173,8 +175,9 @@ Unpublishing hides the book from the library but keeps everyone's progress.
 See **[docs/WPM.md](docs/WPM.md)**. In short: time is measured between presses of
 *Next*, paused whenever the student isn't reading, very fast clicks and long breaks
 are left out, each chapter is stored once per read-through, and average WPM = measured
-words ÷ measured minutes. A day counts for the streak with at least 2 minutes of
-reading or one chapter read at a measurable pace, in the student's own time zone. A chapter is saved when its last sentence is
+words ÷ measured minutes. A day counts for the streak when the student
+finishes a chapter and gets more than half of its questions right (a chapter with no
+questions counts just by being finished), in the student's own time zone. A chapter is saved when its last sentence is
 read; the admin **Preview** never saves anything.
 
 ### Checking or clearing reading data

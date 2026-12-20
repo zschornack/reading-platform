@@ -102,11 +102,11 @@ the student browse it, and nothing is recorded.
 
 ## 8. Streak
 
-* A day counts when the student has **at least 2 minutes** of reading time that day
-  (`streak_min_ms()`), **or** read at least one chapter at a measurable pace that day
-  (a valid chapter: most of its sentences read at a plausible speed), so a short
-  chapter read properly keeps the streak (migration 0010). Clicking through a chapter
-  without reading it doesn't count.
+* A day counts when, that day, the student **finishes a chapter and gets more than
+  half of that chapter's questions right** in the reading itself (retakes don't
+  count). Questions placed at the end of the book belong to the last chapter. A
+  chapter with **no questions** counts just by being finished. Reading time and
+  speed don't affect the streak (migration 0011; `_qualified_days()`).
 * Days are calendar days in the **student's time zone** (`profiles.timezone`, set
   from the browser at sign-up and editable in Profile). Each page read stores its
   `local_date` when it is saved.

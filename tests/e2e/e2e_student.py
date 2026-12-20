@@ -203,6 +203,12 @@ with sync_playwright() as p:
         words = psql("select sum(word_count) from pages")
         assert words in tiles[1].replace(",", ""), (words, tiles[1])
         assert "6 of 7" in tiles[3], tiles[3]
+        # streak: chapters read today with most of their questions right -> the flame is on
+        page.get_by_role("link", name="Home").click()
+        expect(page.locator(".streak")).to_have_text("1")
+        expect(page.locator(".streak")).to_have_class(re.compile(r"\bon\b"))
+        page.get_by_role("link", name="Stats").click()
+        expect(page.locator(".tiles .tile").first).to_be_visible()
         page.screenshot(path=f"{SHOTS}/06_stats.png", full_page=True)
         page.get_by_role("button", name="Review", exact=True).first.click()
         expect(page.locator(".review-list li")).to_have_count(7)

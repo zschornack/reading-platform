@@ -29,4 +29,7 @@ $PSQL -q -v ON_ERROR_STOP=1 -d rp_test \
   -f supabase/tests/70_long_chapters.sql \
   -f supabase/migrations/0010_streak_chapters.sql \
   -f supabase/migrations/0010_streak_chapters.sql \
-  -f supabase/tests/80_streak.sql
+  -f supabase/tests/80_streak.sql \
+  -f supabase/migrations/0011_streak_quiz.sql \
+  -f supabase/migrations/0011_streak_quiz.sql \
+  -f supabase/tests/90_streak_quiz.sql
