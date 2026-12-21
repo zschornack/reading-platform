@@ -4,7 +4,7 @@
    option is revealed only after each answer.
    ========================================================================== */
 import * as api from "./lib/api.js";
-import { $, $$, esc, ICON, cover, toast, loadingView, errorView, isNativeControl, setLangScheme, markOption } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, loadingView, errorView, isNativeControl, setLangScheme, markOption, answerSeal } from "./lib/util.js";
 import { attemptReview } from "./lib/stats-view.js";
 
 export const QuizRunner = {
@@ -106,8 +106,8 @@ export const QuizRunner = {
     if (a) {
       this.$bottom.classList.add(a.is_correct ? "is-correct" : "is-wrong");
       const right = q.options.find((o) => o.id === a.correct_option_id);
-      this.$bottom.innerHTML = `<div class="bottom-inner feedback"><div class="fb-text" role="status">
-        <strong>${a.is_correct ? "Correct!" : "Not quite"}</strong><span>${a.is_correct ? "Well done!" : right ? `Answer: ${esc(right.text)}` : ""}</span></div>
+      this.$bottom.innerHTML = `<div class="bottom-inner feedback"><div class="fb-main">${answerSeal(a.is_correct, 52, "fb-seal")}<div class="fb-text" role="status">
+        <strong>${a.is_correct ? "Correct!" : "Not quite"}</strong><span>${a.is_correct ? "Well done!" : right ? `Answer: ${esc(right.text)}` : ""}</span></div></div>
         <button class="btn ${a.is_correct ? "btn-success" : "btn-danger"} next-btn" data-q="next"><span>Continue</span>${ICON.right(22)}</button></div>`;
       return;
     }

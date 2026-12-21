@@ -81,6 +81,20 @@ export const ICON = {
   refresh: (s) => svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>', s),
 };
 
+/* ---------- Answer seal ----------
+   The "approved" / "not quite" stamp shown when an answer is checked: a
+   scalloped seal with the app's thick outline and hard offset shadow. */
+const SEAL = "M60.0 4.0 L69.2 13.9 L81.4 8.3 L86.1 20.9 L99.6 20.4 L99.1 33.9 L111.7 38.6 L106.1 50.8 L116.0 60.0 L106.1 69.2 L111.7 81.4 L99.1 86.1 L99.6 99.6 L86.1 99.1 L81.4 111.7 L69.2 106.1 L60.0 116.0 L50.8 106.1 L38.6 111.7 L33.9 99.1 L20.4 99.6 L20.9 86.1 L8.3 81.4 L13.9 69.2 L4.0 60.0 L13.9 50.8 L8.3 38.6 L20.9 33.9 L20.4 20.4 L33.9 20.9 L38.6 8.3 L50.8 13.9Z";
+export function answerSeal(ok, size = 44, cls = "") {
+  const mark = ok
+    ? '<path d="M38 62l15 15 30-33" />'
+    : '<path d="M44 44l32 32M76 44L44 76" />';
+  return `<svg class="seal ${ok ? "seal-ok" : "seal-bad"} ${cls}" width="${size}" height="${size}" viewBox="-4 -4 134 134" aria-hidden="true">
+    <path class="seal-shadow" d="${SEAL}" transform="translate(7 7)"/>
+    <path class="seal-body" d="${SEAL}"/>
+    <g class="seal-mark">${mark}</g></svg>`;
+}
+
 /* ---------- Covers ---------- */
 /* The title is always in the markup: it shows when there is no image, and
    takes the image's place if the image fails to load (see listener below). */

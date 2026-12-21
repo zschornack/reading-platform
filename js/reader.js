@@ -17,7 +17,7 @@
 import * as api from "./lib/api.js";
 import { splitLines, countWords } from "./lib/text.js";
 import { Stopwatch, PageMeasure, wpmOf } from "./lib/wpm.js";
-import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab, setLangScheme, markOption } from "./lib/util.js";
+import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab, setLangScheme, markOption, answerSeal } from "./lib/util.js";
 
 const NEW_SESSION_AFTER_MS = 30 * 60 * 1000;
 const PENDING_KEY = "rp_pending_reads";
@@ -575,10 +575,11 @@ export const Reader = {
       const right = s.q.options.find((o) => o.id === a?.correct_option_id);
       bar.classList.add(ok ? "is-correct" : "is-wrong");
       bar.innerHTML = `<div class="bottom-inner feedback">
+        <div class="fb-main">${answerSeal(ok, 52, "fb-seal")}
         <div class="fb-text" role="status">
           <strong>${ok ? "Correct!" : "Not quite"}</strong>
           ${!ok && right ? `<span>Answer: ${esc(right.text)}</span>` : ""}
-        </div>
+        </div></div>
         ${next("Continue", ok ? "btn-success" : "btn-danger")}
       </div>`;
       return;
@@ -600,7 +601,7 @@ export const Reader = {
     const el = document.createElement("div");
     el.className = "celebrate";
     const sparks = Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg"></i>`).join("");
-    el.innerHTML = `<div class="celebrate-inner"><div class="sparks">${sparks}</div><span>Correct!</span></div>`;
+    el.innerHTML = `<div class="celebrate-inner"><div class="sparks">${sparks}</div>${answerSeal(true, 150, "big-seal")}<span>Correct!</span></div>`;
     this.$stage.appendChild(el);
     setTimeout(() => el.remove(), 1500);
   },

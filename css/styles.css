@@ -380,7 +380,7 @@ h3 { overflow-wrap: break-word; }
   transition: filter .5s var(--ease-out), opacity .5s var(--ease-out), background .3s, border-color .3s, box-shadow .3s;
 }
 .sentence.read { opacity: .55; }
-.sentence.current { background: var(--surface); border-color: var(--line); box-shadow: 5px 5px 0 var(--accent); }
+.sentence.current { opacity: 1; }
 .sentence.upcoming { filter: blur(5px); opacity: .4; user-select: none; }
 .sentence.up-2 { filter: blur(7px); opacity: .26; }
 .sentence.up-3 { filter: blur(8px); opacity: .14; }
@@ -443,16 +443,29 @@ h3 { overflow-wrap: break-word; }
 /* big "Correct!" */
 .celebrate {
   position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 5;
-  background: color-mix(in srgb, var(--bg) 50%, transparent);
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
   animation: celebrateFade 1.5s ease-in forwards;
 }
 .celebrate-inner { position: relative; display: grid; place-items: center; }
+.celebrate-inner { gap: 18px; }
 .celebrate span {
-  font-size: clamp(60px, 11vw, 112px); font-weight: 800; color: var(--success); letter-spacing: -2px;
-  text-shadow: 4px 4px 0 var(--bg), 8px 8px 0 var(--line);
-  transform: rotate(-6deg);
-  animation: bigPop .6s cubic-bezier(.2,1.8,.4,1);
+  font-size: clamp(34px, 6vw, 52px); font-weight: 800; color: var(--success-ink); letter-spacing: -1px;
+  text-shadow: 3px 3px 0 var(--bg);
+  animation: fadeUp .45s .12s var(--ease-out) both;
 }
+.big-seal { position: relative; width: clamp(112px, 22vw, 150px); height: auto; animation: stamp .55s var(--ease-out) both; }
+
+/* answer seal: the app's outline + hard shadow, green check / red cross */
+.seal { display: block; flex: none; overflow: visible; }
+.seal-shadow { fill: var(--line); }
+.seal-body { stroke: var(--line); stroke-width: 6; stroke-linejoin: round; }
+.seal-ok .seal-body { fill: var(--success); }
+.seal-bad .seal-body { fill: var(--danger); }
+.seal-mark path { fill: none; stroke: #131313; stroke-width: 13; stroke-linecap: round; stroke-linejoin: round; }
+.seal-ok .seal-mark path { stroke-dasharray: 80; stroke-dashoffset: 80; animation: draw .4s .22s var(--ease-out) forwards; }
+.fb-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.fb-seal { animation: stamp .45s var(--ease-out) both; }
+.is-wrong .fb-seal { animation: stampShake .5s var(--ease-out) both; }
 .sparks { position: absolute; inset: 0; display: grid; place-items: center; }
 .sparks i {
   position: absolute; width: 16px; height: 16px; border-radius: 4px;
@@ -547,6 +560,9 @@ kbd {
 @keyframes tiltIn { from { opacity: 0; transform: rotate(-2deg) translateY(16px) scale(.94); } }
 @keyframes pageIn { from { opacity: 0; transform: translateY(8px); } }
 @keyframes pop { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.06); } 100% { transform: scale(1); } }
+@keyframes stamp { 0% { opacity: 0; transform: rotate(-24deg) scale(.3); } 65% { opacity: 1; transform: rotate(-4deg) scale(1.08); } 100% { transform: rotate(-8deg) scale(1); } }
+@keyframes stampShake { 0% { opacity: 0; transform: scale(.4); } 40% { opacity: 1; transform: scale(1.05); } 60% { transform: rotate(8deg); } 80% { transform: rotate(-6deg); } 100% { transform: rotate(0); } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
 @keyframes bigPop { 0% { transform: rotate(-6deg) scale(.2); opacity: 0; } 70% { transform: rotate(-6deg) scale(1.12); opacity: 1; } 100% { transform: rotate(-6deg) scale(1); } }
 @keyframes spark { to { transform: rotate(var(--a)) translateX(190px) rotate(180deg) scale(.4); opacity: 0; } }
 @keyframes celebrateFade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
