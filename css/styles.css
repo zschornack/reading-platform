@@ -386,6 +386,18 @@ h3 { overflow-wrap: break-word; }
 .sentence.up-3 { filter: blur(8px); opacity: .14; }
 .sentence.hidden { visibility: hidden; }
 .sentence.new-para { margin-top: 26px; }
+/* where one page ends and the next begins: a short, quiet rule */
+.sentence.page-break { position: relative; margin-top: 52px; }
+.sentence.page-break::before {
+  content: ""; position: absolute; left: 50%; top: -28px; width: 56px; height: 0;
+  border-top: 2px dashed var(--border); transform: translateX(-50%);
+}
+.quiz-intro-icon {
+  display: grid; place-items: center; width: 62px; height: 62px; margin-bottom: 16px;
+  border-radius: 50%; background: var(--surface-2); color: var(--accent-ink);
+}
+.quiz-intro .intro-title { background: var(--surface); color: var(--text); transform: rotate(1deg); }
+.quiz-kicker { margin: 0 0 10px; color: var(--muted); font-size: 14px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; }
 /* the lines already read fade out towards the top */
 .reader-stage:has(.track) { -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22%); mask-image: linear-gradient(to bottom, transparent 0, #000 22%); }
 .rt-bar { height: 4px; background: var(--surface-2); }

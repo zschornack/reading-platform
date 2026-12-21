@@ -3,6 +3,7 @@
    Every function throws an Error with a user-friendly message on failure.
    ========================================================================== */
 import { supabase } from "./supabase.js";
+import { buildOutline, quizzesInOrder, attachQuestions } from "./structure.js";
 
 const COVERS_BUCKET = "covers";
 
@@ -93,33 +94,39 @@ export async function listLibrary() {
   return books.map((b) => ({ ...b, progress: byBook[b.id] || null, hasQuiz: withQuiz.has(b.id) }));
 }
 
-/* Everything the reader needs for one book. In preview mode (admins) the
-   answer keys are loaded too so questions can be checked locally. */
+const QUIZ_FIELDS = "id,title,status,place,chapter_id,page_id,position";
+const withOptions = (q) => ({ ...q, options: (q.quiz_options || []).sort((a, b) => a.position - b.position) });
+
+/* Quizzes of a book with their questions (no answer keys), in reading order. */
+async function quizzesFor(bookId, chapters, pages, { all = false } = {}) {
+  let query = supabase.from("quizzes").select(QUIZ_FIELDS).eq("book_id", bookId);
+  if (!all) query = query.eq("status", "published");
+  const quizzes = unwrap(await query);
+  const questions = quizzes.length
+    ? unwrap(await supabase.from("quiz_questions").select("id,quiz_id,position,prompt,quiz_options(id,position,text)")
+        .in("quiz_id", quizzes.map((z) => z.id))).map(withOptions)
+    : [];
+  attachQuestions(quizzes, questions);
+  return quizzesInOrder(buildOutline({ chapters, pages, quizzes })).filter((z) => z.questions.length);
+}
+
+/* Everything the reader needs for one book. In preview mode (admins) hidden
+   quizzes and the answer keys are loaded too so questions can be checked locally. */
 export async function loadBookForReading(bookId, { preview = false, userId } = {}) {
   const book = unwrap(await supabase.from("books").select(BOOK_LIST_FIELDS).eq("id", bookId).maybeSingle());
   if (!book) throw new Error("This book is not available.");
   if (!preview && book.status !== "published") throw new Error("This book is not available.");
 
-  const [chapters, pages, quiz] = await Promise.all([
+  const [chapters, pages] = await Promise.all([
     supabase.from("chapters").select("id,title,position").eq("book_id", bookId).order("position").then(unwrap),
     supabase.from("pages").select("id,chapter_id,position,content,word_count").eq("book_id", bookId).order("position").then(unwrap),
-    supabase.from("quizzes").select("id,title,status").eq("book_id", bookId).maybeSingle().then(unwrap),
   ]);
-
-  let questions = [];
-  if (quiz && (preview || quiz.status === "published")) {
-    questions = unwrap(
-      await supabase
-        .from("quiz_questions")
-        .select("id,page_id,position,prompt,quiz_options(id,position,text)")
-        .eq("quiz_id", quiz.id)
-        .order("position")
-    ).map((q) => ({ ...q, options: (q.quiz_options || []).sort((a, b) => a.position - b.position) }));
-    if (preview && questions.length) {
-      const keys = unwrap(await supabase.from("quiz_answer_keys").select("question_id,option_id").in("question_id", questions.map((q) => q.id)));
-      const k = Object.fromEntries(keys.map((x) => [x.question_id, x.option_id]));
-      questions.forEach((q) => (q.correct_option_id = k[q.id] || null));
-    }
+  const quizzes = await quizzesFor(bookId, chapters, pages, { all: preview });
+  const questions = quizzes.flatMap((z) => z.questions);
+  if (preview && questions.length) {
+    const keys = unwrap(await supabase.from("quiz_answer_keys").select("question_id,option_id").in("question_id", questions.map((q) => q.id)));
+    const k = Object.fromEntries(keys.map((x) => [x.question_id, x.option_id]));
+    questions.forEach((q) => (q.correct_option_id = k[q.id] || null));
   }
 
   let progress = null, reads = [], attempt = null, answers = [];
@@ -134,7 +141,7 @@ export async function loadBookForReading(bookId, { preview = false, userId } = {
     ]);
     if (attempt) answers = await getAttemptAnswers(attempt.id);
   }
-  return { book, chapters, pages, quiz, questions, progress, reads, attempt, answers };
+  return { book, chapters, pages, quizzes, questions, progress, reads, attempt, answers };
 }
 
 export async function getAttemptAnswers(attemptId) {
@@ -145,16 +152,18 @@ export async function getAttemptAnswers(attemptId) {
   );
 }
 
-/* Questions for a standalone quiz retake (no answer keys). */
+/* Questions for a standalone quiz retake (no answer keys): every visible
+   question of the book, in reading order. */
 export async function loadQuiz(bookId) {
   const book = unwrap(await supabase.from("books").select(BOOK_LIST_FIELDS).eq("id", bookId).maybeSingle());
   if (!book) throw new Error("This book is not available.");
-  const quiz = unwrap(await supabase.from("quizzes").select("id,title,status").eq("book_id", bookId).eq("status", "published").maybeSingle());
-  if (!quiz) throw new Error("This book has no quiz yet.");
-  const questions = unwrap(
-    await supabase.from("quiz_questions").select("id,position,prompt,quiz_options(id,position,text)").eq("quiz_id", quiz.id).order("position")
-  ).map((q) => ({ ...q, options: (q.quiz_options || []).sort((a, b) => a.position - b.position) }));
-  return { book, quiz, questions };
+  const [chapters, pages] = await Promise.all([
+    supabase.from("chapters").select("id,position").eq("book_id", bookId).then(unwrap),
+    supabase.from("pages").select("id,chapter_id,position").eq("book_id", bookId).then(unwrap),
+  ]);
+  const quizzes = await quizzesFor(bookId, chapters, pages);
+  if (!quizzes.length) throw new Error("This book has no quiz yet.");
+  return { book, quizzes, questions: quizzes.flatMap((z) => z.questions) };
 }
 
 /* -------------------------------------------------- Reading / quizzes --- */
@@ -195,31 +204,38 @@ export const admin = {
       supabase.from("books").select(BOOK_LIST_FIELDS).order("updated_at", { ascending: false }).then(unwrap),
       supabase.from("quizzes").select("book_id,status,quiz_questions(count)").then(unwrap),
     ]);
-    const q = Object.fromEntries(quizzes.map((x) => [x.book_id, { status: x.status, count: x.quiz_questions?.[0]?.count ?? 0 }]));
+    const q = {};
+    quizzes.forEach((x) => {
+      const t = (q[x.book_id] ||= { quizzes: 0, visible: 0, count: 0 });
+      t.quizzes++;
+      if (x.status === "published") t.visible++;
+      t.count += x.quiz_questions?.[0]?.count ?? 0;
+    });
     return books.map((b) => ({ ...b, quiz: q[b.id] || null }));
   },
 
+  /* A book with its whole structure; questions carry options and the answer key. */
   async book(bookId) {
     const book = unwrap(await supabase.from("books").select("*").eq("id", bookId).maybeSingle());
     if (!book) throw new Error("Book not found.");
-    const [chapters, pages, quiz] = await Promise.all([
+    const [chapters, pages, quizzes] = await Promise.all([
       supabase.from("chapters").select("*").eq("book_id", bookId).order("position").then(unwrap),
       supabase.from("pages").select("*").eq("book_id", bookId).order("position").then(unwrap),
-      supabase.from("quizzes").select("*").eq("book_id", bookId).maybeSingle().then(unwrap),
+      supabase.from("quizzes").select("*").eq("book_id", bookId).order("position").then(unwrap),
     ]);
     let questions = [];
-    if (quiz) {
+    if (quizzes.length) {
       questions = unwrap(
         await supabase.from("quiz_questions")
-          .select("id,page_id,position,prompt,quiz_options(id,position,text),quiz_answer_keys(option_id)")
-          .eq("quiz_id", quiz.id).order("position")
+          .select("id,quiz_id,position,prompt,quiz_options(id,position,text),quiz_answer_keys(option_id)")
+          .in("quiz_id", quizzes.map((z) => z.id)).order("position")
       ).map((q) => ({
-        ...q,
-        options: (q.quiz_options || []).sort((a, b) => a.position - b.position),
+        ...withOptions(q),
         correct_option_id: (Array.isArray(q.quiz_answer_keys) ? q.quiz_answer_keys[0] : q.quiz_answer_keys)?.option_id || null,
       }));
     }
-    return { book, chapters, pages, quiz, questions };
+    attachQuestions(quizzes, questions);
+    return { book, chapters, pages, quizzes, questions };
   },
 
   async saveBook(id, fields) {
@@ -246,32 +262,17 @@ export const admin = {
     return updated;
   },
 
-  saveChapter: (bookId, chapterId, title, content) =>
+  /* Structure (migration 0012) */
+  saveChapter: (bookId, chapterId, title, content = null) =>
     rpc("admin_save_chapter", { p_book_id: bookId, p_chapter_id: chapterId, p_title: title, p_content: content }),
-  addChapter: async (bookId, title) => unwrap(await supabase.from("chapters").insert({ book_id: bookId, title }).select().single()),
-  renameChapter: async (id, title) => unwrap(await supabase.from("chapters").update({ title }).eq("id", id)),
   deleteChapter: async (id) => unwrap(await supabase.from("chapters").delete().eq("id", id)),
-  reorderChapters: (bookId, ids) => rpc("reorder_chapters", { p_book_id: bookId, p_chapter_ids: ids }),
-
-  addPage: async (chapterId, content) => unwrap(await supabase.from("pages").insert({ chapter_id: chapterId, content }).select().single()),
-  updatePage: async (id, fields) => unwrap(await supabase.from("pages").update(fields).eq("id", id).select().single()),
-  deletePage: async (id) => unwrap(await supabase.from("pages").delete().eq("id", id)),
-  reorderPages: (chapterId, ids) => rpc("reorder_pages", { p_chapter_id: chapterId, p_page_ids: ids }),
-
-  async ensureQuiz(bookId) {
-    const existing = unwrap(await supabase.from("quizzes").select("*").eq("book_id", bookId).maybeSingle());
-    return existing || unwrap(await supabase.from("quizzes").insert({ book_id: bookId }).select().single());
-  },
-  setQuizStatus: async (quizId, status) => unwrap(await supabase.from("quizzes").update({ status }).eq("id", quizId).select().single()),
-  saveQuestion: (quizId, q) =>
-    rpc("save_question", {
-      p_quiz_id: quizId,
-      p_question_id: q.id || null,
-      p_prompt: q.prompt,
-      p_page_id: q.page_id || null,
-      p_options: q.options,
-      p_correct_index: q.correct_index,
-    }),
-  deleteQuestion: async (id) => unwrap(await supabase.from("quiz_questions").delete().eq("id", id)),
-  reorderQuestions: (quizId, ids) => rpc("reorder_questions", { p_quiz_id: quizId, p_question_ids: ids }),
+  addPage: (chapterId, content) => rpc("admin_add_page", { p_chapter_id: chapterId, p_content: content }),
+  updatePage: async (id, content) => unwrap(await supabase.from("pages").update({ content }).eq("id", id).select().single()),
+  splitPage: (id, first, second) => rpc("admin_split_page", { p_page_id: id, p_first: first, p_second: second }),
+  mergePage: (id) => rpc("admin_merge_page", { p_page_id: id }),
+  deletePage: (id) => rpc("admin_delete_page", { p_page_id: id }),
+  saveStructure: (bookId, layout) => rpc("admin_save_structure", { p_book_id: bookId, p_layout: layout }),
+  saveQuiz: (bookId, quizId, data) => rpc("admin_save_quiz", { p_book_id: bookId, p_quiz_id: quizId, p_data: data }),
+  deleteQuiz: async (id) => unwrap(await supabase.from("quizzes").delete().eq("id", id)),
+  importBook: (bookId, data) => rpc("admin_import", { p_book_id: bookId, p_data: data }),
 };

@@ -51,7 +51,10 @@ docs/WPM.md           how reading speed, sessions and streaks are calculated
       in order)
    11. `supabase/migrations/0011_streak_quiz.sql` (streak: read a chapter and get most
       of its questions right)
-   12. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
+   12. `supabase/migrations/0012_quiz_places.sql` (chapters have pages again; any
+      number of quizzes, each after a page, at a chapter's end or at the book's end;
+      existing questions move into a quiz at the end of their chapter)
+   13. *(optional)* `supabase/seed.sql`, which adds *Snow White* as a published demo
       book. You can delete it later from the admin dashboard.
 
    Migration 3 also creates the public **covers** storage bucket (images up to 5 MB)
@@ -127,12 +130,37 @@ python3 -m http.server 8080      # then open http://localhost:8080
 
 1. **Books → New book**: title (required), author, description, age range, colour
    and cover, all on the first screen. Everything can be edited later in **Details**.
-2. **Chapters**: each chapter is a title and its text. In the reader the text
-   appears one sentence at a time; line breaks start a new paragraph. Chapters can
-   be edited, reordered and deleted.
-3. **Quiz**: multiple-choice questions with 2–6 answers and one correct answer, shown
-   *after chapter N* or *at the end of the book*. The quiz has its own
-   draft/published switch.
+2. **Chapters & quizzes**: the whole book as one list in reading order: chapters,
+   their pages, and quizzes exactly where students meet them.
+   * A **quiz** is one or more multiple-choice questions (2–6 answers, one correct).
+     It sits **after a page**, at the **end of a chapter** or at the **end of the
+     book**; several quizzes can share a place. Each quiz has a **Visible** switch:
+     a visible quiz must be complete, so a new quiz can be prepared in a published
+     book without students seeing it.
+   * Move anything by dragging it, with its ↑ ↓ buttons, or with Alt+↑ / Alt+↓.
+     The **+ Page** and **+ Quiz** line between two items adds one right there.
+   * Clicking an item opens it in the side panel (a sheet from the bottom on a
+     phone). Text, titles and questions save by themselves a moment after you stop
+     typing. A page can be **split** where the cursor is or **merged** with the next.
+   * In the reader a page's text appears one sentence at a time; each line starts a
+     new paragraph, and a thin rule marks where a new page begins.
+3. **Import text** (in a book, or **Import book** on the Books page) builds chapters,
+   pages and quizzes from pasted text:
+
+   ```text
+   Capítulo 1: The Garden        (or "Chapter 1"; the title is optional)
+   Página 1                      (or "Page 1")
+   Lily has a small garden.
+   Quiz: What does Lily have?    (questions right after a page are shown after it)
+   * A small garden ✔            (✔ marks the correct answer)
+   * A big dog
+   Fim do capítulo               (or "End of chapter": the next questions go there)
+   Fim do livro                  (or "End of book")
+   Novo quiz: Final check        (or "New quiz": another quiz in the same place)
+   ```
+
+   It shows what it understood and any problem before saving. A quiz with an
+   unfinished question is imported hidden.
 4. **Publish** makes the book visible in the library.
 5. **Preview** opens the book in the reader exactly as students see it, including
    drafts and quizzes. Nothing is saved in preview.
@@ -154,7 +182,8 @@ page. Removing a *waiting* authorization stops that email from signing up. Remov
 an authorization doesn't delete an account that already exists: to remove a student
 completely, delete the user in Supabase **Authentication → Users**.
 
-Deleting a book, chapter or question keeps the students' history and totals.
+Deleting a book, chapter, page, quiz or question keeps the students' history and totals.
+Deleting a page moves its quizzes to the previous page.
 Unpublishing hides the book from the library but keeps everyone's progress.
 
 ## How the data is protected

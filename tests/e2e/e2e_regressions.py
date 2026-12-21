@@ -47,6 +47,7 @@ with sync_playwright() as p:
         n = page.locator(".sentence").count()
         for _ in range(n):
             read_seconds(page, 3); page.keyboard.press("Enter")
+        pass_quiz_card(page)                                        # the quiz opens with a card
         expect(page.locator(".quiz-q")).to_be_visible()             # questions after the chapter
         page.keyboard.press("2")
         assert page.locator(".option").nth(1).get_attribute("aria-checked") == "true", "aria-checked follows the selection"

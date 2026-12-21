@@ -56,7 +56,7 @@ with sync_playwright() as p:
         page.screenshot(path=f"{SHOTS}/21_admin_new_book.png", full_page=True)
         page.get_by_role("button", name="Create book").click()
         expect(page.get_by_role("heading", name="The Lighthouse Cat")).to_be_visible()
-        expect(page.locator(".tab.on")).to_contain_text("Chapters")
+        expect(page.locator(".tab.on")).to_contain_text("Chapters & quizzes")
         expect(page.locator(".editor-title .cover img")).to_be_visible()            # cover uploaded with the form
         book_url = page.url
         assert page.locator(".help").count() == 0, "no explanatory text"
@@ -66,53 +66,111 @@ with sync_playwright() as p:
         expect(page.locator(".toast")).to_contain_text("Add at least one page")
         errors[:] = [e for e in errors if "PATCH" not in e and "400 (Bad Request)" not in e]   # refused on purpose
 
-        # --- chapters: one block of text each ---
+        # --- chapters & quizzes: one list, edited in the side panel ---
+        def saved():
+            expect(page.locator(".st-save")).to_have_text("Saved")
+        def psql(q):
+            return subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c", q], capture_output=True, text=True).stdout.strip()
+        def wait_psql(q, want, secs=6):
+            """Autosave runs a moment after typing stops: poll the database."""
+            got = None
+            for _ in range(secs * 5):
+                got = psql(q)
+                if got == want: return
+                page.wait_for_timeout(200)
+            raise AssertionError(f"{q!r}: wanted {want!r}, got {got!r}")
+        expect(page.locator(".st-empty")).to_contain_text("No chapters yet")
         texts = [("The Stairs", "Every night, Milo the cat climbs the stairs.\nThere are one hundred stairs. At the top, he checks the big lamp."),
                  ("The Storm", "One night, a storm comes. The light goes out!"),
                  ("", "Milo finds a candle. The ships are safe.")]
-        for title, text in texts:
-            page.get_by_role("button", name="Add chapter").click()
-            page.fill(".modal input[name=title]", title)
-            page.fill("textarea[name=content]", text)
-            expect(page.locator(".chapter-counter")).to_contain_text("words")
-            page.get_by_role("button", name="Save", exact=True).click()
-            expect(page.locator(".modal")).to_have_count(0)
-        expect(page.locator(".ch-row")).to_have_count(3)
-        expect(page.locator(".ch-row").nth(2)).to_contain_text("Chapter 3")
-        assert page.locator("[aria-label^='Move chapter']").count() == 0, "no chapter reordering"
-        page.locator(".ch-row").nth(1).get_by_role("button", name="Edit chapter").click()
-        expect(page.locator("textarea[name=content]")).to_have_value("One night, a storm comes. The light goes out!")
-        page.fill("textarea[name=content]", "One night, a big storm comes. The light goes out!")
-        page.get_by_role("button", name="Save", exact=True).click()
-        expect(page.locator(".ch-row").nth(1)).to_contain_text("big storm")
-        assert subprocess.run(["sudo", "-u", "postgres", "psql", "-tAq", "-d", "rp_e2e", "-c",
-            "select count(*) from pages p join books b on b.id = p.book_id where b.title = 'The Lighthouse Cat'"],
-            capture_output=True, text=True).stdout.strip() == "3", "one text block per chapter"
-        page.screenshot(path=f"{SHOTS}/22_admin_chapters.png", full_page=True)
+        for n, (title, text) in enumerate(texts):
+            page.get_by_role("button", name="Chapter", exact=True).click()
+            page.fill("[data-input=st-new-title]", title)
+            page.fill("#st-panel [data-input=st-new-text]", text)
+            expect(page.locator("#st-panel .st-count")).to_contain_text("words")
+            page.get_by_role("button", name="Create chapter").click()
+            expect(page.locator(".st-chapter")).to_have_count(n + 1)
+            expect(page.locator("#st-panel h3")).to_have_text(f"Chapter {n + 1}")
+        expect(page.locator(".st-chapter")).to_have_count(3)
+        expect(page.locator(".st-chapter").nth(2)).to_contain_text("Chapter 3")
+        # edit a page: saves by itself
+        page.locator(".st-page").nth(1).locator(".st-main").click()
+        expect(page.locator("[data-input=st-page-text]")).to_have_value("One night, a storm comes. The light goes out!")
+        page.fill("[data-input=st-page-text]", "One night, a big storm comes. The light goes out!")
+        saved()
+        expect(page.locator(".st-page").nth(1)).to_contain_text("big storm")
+        # split page 1 of chapter 1 where the cursor is
+        page.locator(".st-page").nth(0).locator(".st-main").click()
+        page.evaluate("""() => { const t = document.querySelector('[data-input=st-page-text]'); const i = t.value.indexOf('There are'); t.focus(); t.setSelectionRange(i, i); }""")
+        page.get_by_role("button", name="Split at cursor").click()
+        expect(page.locator(".st-page")).to_have_count(4)
+        wait_psql("select count(*) from pages p join books b on b.id = p.book_id where b.title = 'The Lighthouse Cat'", "4")
+        expect(page.locator(".st-page").nth(1)).to_contain_text("There are one hundred stairs")
+        page.screenshot(path=f"{SHOTS}/22_admin_structure.png", full_page=True)
 
-        # --- quiz: questions after a chapter or at the end ---
-        page.locator(".tab", has_text="Quiz").click()
-        page.get_by_role("button", name="Add question").click()
-        page.fill("textarea[name=prompt]", "What is the cat's name?")
-        page.select_option("select[name=page_id]", label="After chapter 1 — The Stairs")
-        opts = page.locator("input[name=option]")
-        opts.nth(0).fill("Max"); opts.nth(1).fill("Milo"); opts.nth(2).fill("Pip")
-        page.locator("input[name=correct]").nth(1).check()
-        page.get_by_role("button", name="Save", exact=True).click()
-        expect(page.locator(".question-card")).to_have_count(1)
-        expect(page.locator(".question-card")).to_contain_text("After chapter 1")
-        page.get_by_role("button", name="Add question").click()
-        page.fill("textarea[name=prompt]", "What happens to the light?")
-        page.select_option("select[name=page_id]", label="At the end of the book")
-        opts = page.locator("input[name=option]")
-        opts.nth(0).fill("It goes out"); opts.nth(1).fill("It turns blue")
-        page.get_by_role("button", name="Remove option").nth(2).click()
-        page.get_by_role("button", name="Save", exact=True).click()
-        expect(page.locator(".question-card")).to_have_count(2)
-        expect(page.locator(".question-card").nth(1)).to_contain_text("End of book")
-        page.get_by_role("button", name="Publish quiz").click()
-        expect(page.locator(".quiz-bar")).to_contain_text("Published")
+        # a quiz right after page 1: the "+ Quiz" line under it
+        page.locator(".st-insert").nth(0).get_by_role("button", name="Quiz").click()
+        expect(page.locator("#st-panel h3")).to_have_text("Quiz")
+        expect(page.locator(".st-q-num")).to_have_text("Question 1")
+        expect(page.locator("#st-panel .st-panel-head p")).to_have_text("After page 1 · Chapter 1")
+        card = page.locator(".st-q").nth(0)
+        card.locator("[data-input=st-q-prompt]").fill("What is the cat's name?")
+        card.locator("[data-input=st-q-opt]").nth(0).fill("Max")
+        card.locator("[data-input=st-q-opt]").nth(1).fill("Milo")
+        card.get_by_role("button", name="Answer", exact=True).click()
+        card.locator("[data-input=st-q-opt]").nth(2).fill("Pip")
+        saved()
+        # turning it visible needs a correct answer
+        page.locator(".st-switch").click()
+        expect(page.locator("[data-input=st-quiz-visible]")).not_to_be_checked()
+        expect(page.locator(".st-warn")).to_contain_text("correct answer")
+        errors[:] = []
+        card.locator("[data-input=st-q-correct]").nth(1).check()
+        saved()
+        page.locator(".st-switch").click()
+        saved()
+        wait_psql("select z.status from quizzes z join books b on b.id = z.book_id where b.title = 'The Lighthouse Cat'", "published")
+        # a second question: duplicate, then edit
+        card.get_by_role("button", name="Duplicate question").click()
+        expect(page.locator(".st-q")).to_have_count(2)
+        page.locator(".st-q").nth(1).locator("[data-input=st-q-prompt]").fill("Where does Milo go every night?")
+        saved()
+        wait_psql("select count(*) from quiz_questions q join books b on b.id = q.book_id where b.title = 'The Lighthouse Cat'", "2")
         page.screenshot(path=f"{SHOTS}/23_admin_quiz.png", full_page=True)
+        page.locator(".st-q").nth(1).get_by_role("button", name="Delete question").click()
+        page.get_by_role("button", name="Delete", exact=True).click()
+        saved()
+        wait_psql("select count(*) from quiz_questions q join books b on b.id = q.book_id where b.title = 'The Lighthouse Cat'", "1")
+
+        # a quiz at the end of the book; ↑ moves it to the end of chapter 3, ↓ back
+        page.locator(".st-book-end").get_by_role("button", name="Quiz").click()
+        expect(page.locator("#st-panel .st-panel-head p")).to_have_text("End of the book")
+        expect(page.locator(".st-q-num")).to_have_text("Question 1")
+        card = page.locator(".st-q").nth(0)
+        card.locator("[data-input=st-q-prompt]").fill("What happens to the light?")
+        card.locator("[data-input=st-q-opt]").nth(0).fill("It goes out")
+        card.locator("[data-input=st-q-opt]").nth(1).fill("It turns blue")
+        card.locator("[data-input=st-q-correct]").nth(0).check()
+        page.locator(".st-switch").click()
+        saved()
+        quiz_row = page.locator(".st-quiz.is-sel")
+        expect(page.locator(".st-list > li").last).to_contain_text("What happens to the light?")
+        quiz_row.get_by_role("button", name="Move up").click()
+        expect(page.locator("#st-panel .st-panel-head p")).to_have_text("End of chapter 3")
+        wait_psql("select place from quizzes where title = '' and id in (select quiz_id from quiz_questions where prompt = 'What happens to the light?')", "chapter")
+        page.locator(".st-quiz.is-sel .st-main").focus()
+        page.keyboard.press("Alt+ArrowDown")
+        expect(page.locator("#st-panel .st-panel-head p")).to_have_text("End of the book")
+        # drag a page to another chapter: "There are one hundred stairs" to the start of chapter 2
+        page.locator(".st-page", has_text="There are one hundred").drag_to(page.locator(".st-chapter").nth(1))
+        expect(page.locator(".st-chapter").nth(0)).to_contain_text("1 page ·")
+        wait_psql("select c.position from pages p join chapters c on c.id = p.chapter_id where p.content like 'There are one hundred%'", "2")
+        # and back with "Chapter" in its panel
+        page.locator(".st-page", has_text="There are one hundred").locator(".st-main").click()
+        page.select_option("[data-input=st-page-chapter]", label="Chapter 1 · The Stairs")
+        expect(page.locator(".st-chapter").nth(0)).to_contain_text("2 pages ·")
+        wait_psql("select c.position from pages p join chapters c on c.id = p.chapter_id where p.content like 'There are one hundred%'", "1")
+        page.screenshot(path=f"{SHOTS}/23b_admin_structure_moved.png", full_page=True)
 
         # --- edit details later + publish ---
         page.locator(".tab", has_text="Details").click()
@@ -128,7 +186,9 @@ with sync_playwright() as p:
         expect(page.locator(".preview-banner")).to_be_visible()
         page.locator(".next-btn").click()
         expect(page.locator(".sentence.current")).to_contain_text("Milo")
-        for _ in range(3): page.locator(".next-btn").click()
+        page.locator(".next-btn").click()
+        expect(page.locator(".quiz-intro")).to_contain_text("Quiz · 1 question")    # quiz right after page 1
+        page.locator(".next-btn").click()
         expect(page.locator(".quiz-q")).to_have_text("What is the cat's name?")
         page.keyboard.press("2"); page.keyboard.press("Enter")
         expect(page.locator(".fb-text strong")).to_have_text("Correct!")
@@ -276,10 +336,11 @@ with sync_playwright() as p:
         page.screenshot(path=f"{SHOTS}/25_admin_student.png", full_page=True)
 
         # --- delete a chapter, then delete a whole book ---
-        page.goto(book_url.split("/chapters")[0] + "/chapters")
-        page.locator(".ch-row").nth(2).get_by_role("button", name="Delete chapter").click()
+        page.goto(book_url.split("/structure")[0] + "/structure")
+        page.locator(".st-chapter").nth(2).locator(".st-main").click()
+        page.get_by_role("button", name="Delete chapter").click()
         page.get_by_role("button", name="Delete", exact=True).click()
-        expect(page.locator(".ch-row")).to_have_count(2)
+        expect(page.locator(".st-chapter")).to_have_count(2)
         # teacher's own language: new books start in it
         page.goto(APP + "/admin.html#/dashboard")
         page.locator("[data-a=my-lang]").click()

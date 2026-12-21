@@ -61,6 +61,14 @@ def read_rest_of_chapter(page, secs=3.0, ways=("button",)):
             page.mouse.move(640, 380); page.mouse.wheel(0, 120); page.wait_for_timeout(420)
         if i < total - 1:
             expect(page.locator(".sentence.current")).to_have_text(page.locator(".sentence").nth(i + 1).inner_text())
+    pass_quiz_card(page)
+
+def pass_quiz_card(page):
+    """A quiz opens with a short card ("Quiz · 2 questions"); Start goes to the first question."""
+    page.wait_for_selector(".quiz-intro, .summary-title", timeout=5000)
+    if page.locator(".quiz-intro").count():
+        expect(page.locator(".next-btn")).to_contain_text("Start")
+        page.keyboard.press("Enter")
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=__import__("os").environ.get("CHROME", "/usr/bin/google-chrome"), args=["--no-sandbox"])

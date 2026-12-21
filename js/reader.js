@@ -1,8 +1,11 @@
 /* ==========================================================================
    Reader
    --------------------------------------------------------------------------
-   chapter intro → the chapter's text, one sentence at a time → questions
-   placed after the chapter → chapter done → … → end-of-book questions → done.
+   chapter intro → the chapter's pages, one sentence at a time, with any
+   quizzes placed after a page → quizzes at the chapter's end → chapter done
+   → … → end-of-book quizzes → done. Each quiz opens with a short card
+   ("Quiz · 2 questions"), then its questions one at a time. A thin rule marks
+   where one page ends and the next begins.
 
    The whole chapter sits on one track: sentences already read stay readable
    above, the current one is highlighted, the next ones are blurred. The
@@ -16,6 +19,7 @@
    ========================================================================== */
 import * as api from "./lib/api.js";
 import { splitLines, countWords } from "./lib/text.js";
+import { buildOutline } from "./lib/structure.js";
 import { Stopwatch, PageMeasure, wpmOf } from "./lib/wpm.js";
 import { $, $$, esc, ICON, cover, toast, setTheme, currentTheme, loadingView, errorView, isNativeControl, trapTab, setLangScheme, markOption, answerSeal } from "./lib/util.js";
 
@@ -109,43 +113,41 @@ export const Reader = {
   },
 
   setup(data) {
-    const { book, chapters, pages, questions, progress, reads, attempt, answers } = data;
+    const { book, chapters, pages, quizzes, progress, reads, attempt, answers } = data;
     this.book = book;
     setLangScheme(book.language);
     this.progress = progress;
     this.attemptId = attempt?.id || null;
     this.reviewOnly = !this.preview && progress?.status === "completed";
 
-    const chIndex = Object.fromEntries(chapters.map((c, i) => [c.id, i]));
-    this.chapters = chapters.map((c) => ({ ...c, pages: [] }));
-    pages
-      .slice()
-      .sort((a, b) => chIndex[a.chapter_id] - chIndex[b.chapter_id] || a.position - b.position)
-      .forEach((p) => this.chapters[chIndex[p.chapter_id]]?.pages.push(p));
-    this.chapters = this.chapters.filter((c) => c.pages.length);
+    const outline = buildOutline({ chapters, pages, quizzes });
+    this.chapters = outline.chapters.filter((c) => c.pages.length);
+    this.endQuizzes = outline.end;
+    // quizzes of a chapter with no pages (not shown) go to the end of the book
+    outline.chapters.filter((c) => !c.pages.length).forEach((c) => this.endQuizzes.push(...c.end));
     this.chapters.forEach((ch, ci) => {
       ch.lines = [];
-      ch.pages.forEach((p) => {
+      ch.pages.forEach((p, pi) => {
         p.ci = ci;
         p.lines = splitLines(p.content);
         p.lines.forEach((l, si) => {
           l.words = countWords(l.text);
-          ch.lines.push(Object.assign(l, { page: p, si, gi: ch.lines.length, newPara: l.newPara || (si === 0 && ch.lines.length > 0) }));
+          ch.lines.push(Object.assign(l, {
+            page: p, si, gi: ch.lines.length,
+            newPara: l.newPara || (si === 0 && ch.lines.length > 0),
+            pageBreak: si === 0 && pi > 0,
+          }));
         });
       });
     });
     this.pages = this.chapters.flatMap((c) => c.pages);
 
-    const pageIds = new Set(this.pages.map((p) => p.id));
-    this.questionsByPage = new Map();
-    this.endQuestions = [];
-    questions.forEach((q) => {
-      if (q.page_id && pageIds.has(q.page_id)) {
-        if (!this.questionsByPage.has(q.page_id)) this.questionsByPage.set(q.page_id, []);
-        this.questionsByPage.get(q.page_id).push(q);
-      } else this.endQuestions.push(q);
-    });
-    this.questions = questions;
+    // every quiz the student meets, in reading order
+    this.quizzes = [
+      ...this.chapters.flatMap((c) => [...c.pages.flatMap((p) => p.quizzes), ...c.end]),
+      ...this.endQuizzes,
+    ].filter((z) => z.questions?.length);
+    this.questions = this.quizzes.flatMap((z) => z.questions);
     this.reads = new Map(reads.map((r) => [r.page_id, r]));
     this.answers = new Map(answers.map((a) => [a.question_id, a]));
 
@@ -163,15 +165,23 @@ export const Reader = {
   /* ---------------- Steps ---------------- */
   buildSteps() {
     const steps = [];
+    const addQuizzes = (list, ci) => {
+      if (this.reviewOnly) return;
+      list.filter((z) => z.questions?.length).forEach((quiz) => {
+        steps.push({ type: "quizIntro", ci, quiz });
+        quiz.questions.forEach((q, qi) => steps.push({ type: "question", ci, q, quiz, qi }));
+      });
+    };
     this.chapters.forEach((ch, ci) => {
       steps.push({ type: "intro", ci });
       ch.pages.forEach((p) => {
         p.lines.forEach((line, si) => steps.push({ type: "unit", ci, page: p, si, gi: line.gi }));
-        if (!this.reviewOnly) (this.questionsByPage.get(p.id) || []).forEach((q) => steps.push({ type: "question", ci, q }));
+        addQuizzes(p.quizzes, ci);
       });
+      addQuizzes(ch.end, ci);
       steps.push({ type: "chapterEnd", ci });
     });
-    if (!this.reviewOnly) this.endQuestions.forEach((q) => steps.push({ type: "question", ci: this.chapters.length - 1, q }));
+    addQuizzes(this.endQuizzes, this.chapters.length - 1);
     steps.push({ type: "bookEnd" });
     this.steps = steps;
   },
@@ -189,7 +199,8 @@ export const Reader = {
   },
   resumePos() {
     const f = this.frontier();
-    return f > 0 && this.steps[f - 1].type === "intro" ? f - 1 : f;
+    // resume on the card that opens a chapter or a quiz
+    return f > 0 && ["intro", "quizIntro"].includes(this.steps[f - 1].type) ? f - 1 : f;
   },
   get step() { return this.steps[this.pos]; },
 
@@ -304,7 +315,7 @@ export const Reader = {
   scrollMove(dir) {
     const s = this.step;
     if (!s || this.paused || this.busy) return;
-    if (dir > 0 && (s.type === "unit" || s.type === "intro")) this.primary();
+    if (dir > 0 && (s.type === "unit" || s.type === "intro" || s.type === "quizIntro")) this.primary();
     if (dir < 0 && s.type === "unit") this.back();
   },
 
@@ -460,7 +471,14 @@ export const Reader = {
     const ci = this.currentChapterIndex();
     $("#rt-chapter").textContent = `${ci + 1}. ${this.chapterTitle(ci)}`;
     const lines = this.chapters[ci].lines.length;
-    const pct = s.type === "unit" ? (s.gi + 1) / lines : s.type === "intro" ? 0 : 1;
+    let pct = 1;
+    if (s.type === "unit") pct = (s.gi + 1) / lines;
+    else if (s.type === "intro") pct = 0;
+    else if (s.type === "quizIntro" || s.type === "question") {
+      // as far as the last sentence before this quiz
+      const prev = this.steps.slice(0, this.pos).reverse().find((x) => x.type === "unit" || x.type === "intro");
+      pct = prev?.type === "unit" && prev.ci === s.ci ? (prev.gi + 1) / lines : prev?.ci === s.ci ? 0 : 1;
+    }
     $("#rt-bar").style.width = `${Math.round(pct * 100)}%`;
   },
 
@@ -474,9 +492,19 @@ export const Reader = {
         <p class="intro-num">Chapter ${s.ci + 1}</p>
         <h1 class="intro-title" lang="${this.lang()}">${esc(this.chapterTitle(s.ci))}</h1>
       </div>`;
+    } else if (s.type === "quizIntro") {
+      const n = s.quiz.questions.length;
+      html = `<div class="center-view intro quiz-intro">
+        <div class="quiz-intro-icon">${ICON.quiz(30)}</div>
+        <p class="intro-num">Quiz · ${n} question${n === 1 ? "" : "s"}</p>
+        <h1 class="intro-title" lang="${this.lang()}">${esc(s.quiz.title || "Quick check")}</h1>
+        ${this.preview && s.quiz.status !== "published" ? `<p class="muted small">Hidden from students</p>` : ""}
+      </div>`;
     } else if (s.type === "question") {
       const q = s.q, a = this.answers.get(q.id);
+      const n = s.quiz.questions.length;
       this.$stage.innerHTML = `<div class="center-view quiz" lang="${this.lang()}">
+        ${n > 1 ? `<p class="quiz-kicker">${s.qi + 1} of ${n}</p>` : ""}
         <h2 class="quiz-q" id="quiz-q">${esc(q.prompt)}</h2>
         <div class="options" role="radiogroup" aria-labelledby="quiz-q">
           ${q.options.map((o, i) => `<button class="option" data-r="option" data-i="${i}" role="radio" aria-checked="false"><span class="key">${i + 1}</span><span>${esc(o.text)}</span></button>`).join("")}
@@ -534,18 +562,22 @@ export const Reader = {
     const ch = this.chapters[s.ci];
     if (!this.$track || this.$track.dataset.ch !== String(s.ci)) {
       this.$stage.innerHTML = `<div class="track" data-ch="${s.ci}" lang="${this.lang()}">
-        ${ch.lines.map((l) => `<p class="sentence${l.newPara ? " new-para" : ""}">${esc(l.text)}</p>`).join("")}
+        ${ch.lines.map((l) => `<p class="${this.lineClass(l)}">${esc(l.text)}</p>`).join("")}
       </div>`;
       this.$track = $(".track", this.$stage);
       this.$track.classList.add("no-anim");
     }
     $$(".sentence", this.$track).forEach((el, i) => {
       const d = i - s.gi;
-      el.className = `sentence${ch.lines[i].newPara ? " new-para" : ""} ` +
+      el.className = `${this.lineClass(ch.lines[i])} ` +
         (d < 0 ? "read" : d === 0 ? "current" : d <= 3 ? `upcoming up-${d}` : "hidden");
       if (d === 0) el.setAttribute("aria-current", "true"); else el.removeAttribute("aria-current");
     });
     this.centerTrack();
+  },
+
+  lineClass(l) {
+    return `sentence${l.newPara ? " new-para" : ""}${l.pageBreak ? " page-break" : ""}`;
   },
 
   centerTrack() {
@@ -588,6 +620,7 @@ export const Reader = {
     let html;
     const canBack = this.canGoBack();
     if (s.type === "unit" || s.type === "intro" || s.type === "chapterEnd") html = back(canBack) + next("Next");
+    else if (s.type === "quizIntro") html = back(canBack) + next("Start");
     else if (s.type === "question") html = back(false) + next(this.busy ? "Checking…" : "Check", "btn-primary", this.selected === null || this.busy);
     else {
       const again = !this.preview && this.reviewOnly
@@ -753,7 +786,7 @@ document.addEventListener("wheel", (e) => {
 /* Touch: swipe up = next sentence, swipe down = previous. */
 let touchY = null;
 document.addEventListener("touchstart", (e) => {
-  const reading = Reader.active && Reader.book && !Reader.paused && ["unit", "intro"].includes(Reader.step?.type);
+  const reading = Reader.active && Reader.book && !Reader.paused && ["unit", "intro", "quizIntro"].includes(Reader.step?.type);
   touchY = reading && e.target.closest?.(".reader-stage") ? e.touches[0].clientY : null;
 }, { passive: true });
 document.addEventListener("touchmove", (e) => {

@@ -51,10 +51,11 @@ Constants: `RULES` in `js/lib/wpm.js` (`MIN_WPM`, `MAX_WPM`, `MIN_UNIT_MS`,
 `IDLE_FLOOR_MS`, `IDLE_CREDIT_WPM`). One idle or skipped sentence removes only that
 sentence from the measurement, not the whole chapter.
 
-## 4. Per chapter
+## 4. Per page
 
-Each chapter's text is stored as one row of `pages` (migration 0006), so the
-database functions below still say "page". When the last sentence of a chapter is
+A chapter has one or more pages (migration 0012; between 0006 and 0012 every
+chapter was a single page). The reader shows a whole chapter on one track, but
+each page is measured and saved on its own: when the last sentence of a page is
 done, the browser sends `record_page_read` with:
 
 * `active_ms` — total reading time credited for the page;
@@ -104,9 +105,11 @@ the student browse it, and nothing is recorded.
 
 * A day counts when, that day, the student **finishes a chapter and gets more than
   half of that chapter's questions right** in the reading itself (retakes don't
-  count). Questions placed at the end of the book belong to the last chapter. A
-  chapter with **no questions** counts just by being finished. Reading time and
-  speed don't affect the streak (migration 0011; `_qualified_days()`).
+  count). A chapter's questions are those of its quizzes, whether placed after one
+  of its pages or at its end; quizzes at the end of the book belong to the last
+  chapter, and hidden quizzes don't count. A chapter with **no questions** counts
+  when its last page is read. Reading time and speed don't affect the streak
+  (migrations 0011 and 0012; `_qualified_days()`).
 * Days are calendar days in the **student's time zone** (`profiles.timezone`, set
   from the browser at sign-up and editable in Profile). Each page read stores its
   `local_date` when it is saved.
